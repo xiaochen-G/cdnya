@@ -66,13 +66,14 @@
     ajax('GET', '/api/me', null, 5000, function (ok, status, text) {
       var d = ok ? parseJSON(text) : null;
       if (!d) return;
+      var UICON = '<a class="uicon-btn" href="/user" aria-label="用户中心"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="3.6"/><path d="M5 20c1.2-3.2 3.8-5 7-5s5.8 1.8 7 5"/></svg></a>';
       if (d.logged) {
         area.setAttribute('data-logged', '1');
-        area.innerHTML = '<a class="uname" href="/user">' + esc(d.name) + '</a><a href="#" id="logoutLink">退出</a>';
+        area.innerHTML = UICON;
         bindLogout(area);
       } else {
         area.setAttribute('data-logged', '0');
-        area.innerHTML = '<a href="/login">登录</a><a href="/register">注册</a>';
+        area.innerHTML = UICON;
       }
     });
   }

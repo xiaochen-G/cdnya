@@ -14,10 +14,10 @@
   a { color:inherit; text-decoration:none; }
   header { position:sticky; top:0; z-index:20; background:rgba(244,248,254,.88); backdrop-filter:blur(10px); -webkit-backdrop-filter:blur(10px); border-bottom:1px solid var(--line); }
   .bar { max-width:1180px; margin:0 auto; padding:12px 20px; display:flex; gap:14px; align-items:center; }
-  .logo { display:flex; align-items:center; gap:10px; font-size:20px; font-weight:800; letter-spacing:.5px; flex:none; white-space:nowrap; }
+  .logo { display:flex; align-items:center; gap:10px; font-size:18px; font-weight:800; letter-spacing:.5px; flex:none; white-space:nowrap; }
   .bar nav a { white-space:nowrap; }
-  .logo .mark { width:34px; height:34px; border-radius:12px; background:var(--grad); color:#fff; display:flex; align-items:center; justify-content:center; font-size:15px; flex:none; }
-  .logo .logoimg { height:36px; width:auto; max-width:180px; object-fit:contain; border-radius:9px; flex:none; }
+  .logo .mark { width:32px; height:32px; border-radius:11px; background:var(--grad); color:#fff; display:flex; align-items:center; justify-content:center; font-size:14px; flex:none; }
+  .logo .logoimg { height:32px; width:auto; max-width:150px; object-fit:contain; border-radius:9px; flex:none; }
   .bar nav { margin-left:auto; display:flex; gap:22px; font-size:15px; color:var(--body); align-items:center; }
   .bar nav a:hover { color:var(--accent); }
   .bar nav a.wuye-btn { background:var(--navy); color:#fff; padding:8px 16px; border-radius:999px; font-weight:700; font-size:14px; }
@@ -168,17 +168,25 @@
     .nf { padding:46px 20px 34px; }
     .nf-code { font-size:60px; }
     .nf-mascot { height:88px; top:-48px; right:12px; }
-    .bar nav { gap:14px; font-size:14px; }
+    .bar { padding:10px 12px; gap:8px; }
+    .logo { font-size:16px; gap:7px; }
+    .logo .mark { width:28px; height:28px; border-radius:9px; font-size:12px; }
+    .logo .logoimg { height:28px; max-width:120px; }
+    .bar nav { gap:8px; font-size:13px; }
+    .theme-btn, .hsearch-btn, .uicon-btn { width:34px; height:34px; }
     .fin-mascot { width:240px; }
     .fin { padding-top:22px; }
     footer { margin-top:135px; }
   }
+  @media (max-width:380px){
+    .logo .logotxt{display:none}
+  }
 
 /* ---- 用户系统阶段 1（2026-12-01）---- */
-.uarea { display:flex; gap:14px; align-items:center; font-size:14px; white-space:nowrap; flex:none; }
-.uarea a { color:var(--body); }
-.uarea a:hover { color:var(--accent); }
-.uarea .uname { font-weight:700; color:var(--ink); }
+.uarea { display:flex; align-items:center; flex:none; }
+.uicon-btn { display:flex; align-items:center; justify-content:center; width:38px; height:38px; border-radius:999px; border:1px solid var(--line); background:var(--card); color:#2563EB; cursor:pointer; flex:none; padding:0; text-decoration:none; }
+.uicon-btn:hover { border-color:var(--accent); }
+.uarea[data-logged="1"] .uicon-btn { background:var(--grad); border-color:transparent; color:#fff; }
 .favrow { margin:8px 0 2px; }
 .favbtn { background:#fff; border:1px solid var(--line); color:var(--body); border-radius:999px; padding:7px 18px; font-size:14px; font-weight:700; cursor:pointer; }
 .favbtn:hover { border-color:var(--accent); color:var(--accent); }
