@@ -130,15 +130,26 @@
       var btn = form.querySelector('button[type="submit"]');
       var u = form.username ? form.username.value : '';
       var p = form.password ? form.password.value : '';
+      // 注册页的 Turnstile token（登录页没有验证框，取不到就传空串）。
+      var tsToken = '';
+      try {
+        var tsInput = form.querySelector('[name="cf-turnstile-response"]');
+        if (tsInput) tsToken = tsInput.value || '';
+        if (!tsToken && window.turnstile && window.turnstile.getResponse) {
+          tsToken = window.turnstile.getResponse() || '';
+        }
+      } catch (e) { tsToken = ''; }
       if (errBox) errBox.style.display = 'none';
       if (btn) btn.disabled = true;
-      ajax('POST', form.getAttribute('data-action'), JSON.stringify({ username: u, password: p }), 10000,
+      ajax('POST', form.getAttribute('data-action'), JSON.stringify({ username: u, password: p, turnstile: tsToken }), 10000,
         function (ok, status, text) {
           if (btn) btn.disabled = false;
           var d = parseJSON(text);
           if (!ok || !d || !d.ok) {
             var msg = (d && d.error) ? d.error : '请求失败，请重试';
             if (errBox) { errBox.textContent = msg; errBox.style.display = 'block'; }
+            // 注册失败时重置验证框，让用户可以重新验证再提交。
+            try { if (window.turnstile && window.turnstile.reset) window.turnstile.reset(); } catch (e) {}
             return;
           }
           window.VS_LOGGED_IN = true;
