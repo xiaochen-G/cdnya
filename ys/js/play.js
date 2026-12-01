@@ -29,6 +29,110 @@
     btn.textContent = document.fullscreenElement ? '退出全屏' : '网页全屏';
   });
 })();
+
+// ---- 共用弹幕渲染引擎（房间聊天弹幕 + 播放页拉取弹幕共用，不重写两套） ----
+// 飘过（overlay，叠在播放器上）/下条（strip，播放器下方一条横带）/
+// 关三态；模式存 localStorage（key 由调用方定，房间与播放页共用
+// 'vsdm2'，偏好互通）。spawn(text, self, color)：color 是可选的
+// 十进制转十六进制色值，不传用默认白色。ES5 plain；渲染失败只吞
+// 掉本次，不影响播放。
+function vsCreateDmEngine(layerEl, stripEl, btnEl, storageKey, defaultMode) {
+  // 模式以 localStorage 为准：房间与播放页各持一个引擎实例，
+  // apply/cycle 每次都先从存储重读，两个实例的偏好才不会互相落后。
+  function readMode() {
+    var m = defaultMode;
+    try { m = localStorage.getItem(storageKey) || defaultMode; } catch (e) {}
+    if (m !== 'overlay' && m !== 'strip' && m !== 'off') m = defaultMode;
+    return m;
+  }
+  var dmMode = readMode();
+  var tracks = [], activeDm = 0;
+  var stripBusyUntil = 0, activeStrip = 0;
+
+  function dmTracks() {
+    var n = 3;
+    try { n = Math.max(3, Math.floor(layerEl.clientHeight / 40)); } catch (e) {}
+    while (tracks.length < n) tracks.push(0);
+    return n;
+  }
+  function spawnStrip(text, self, color) {
+    if (!stripEl || !stripEl.clientWidth || activeStrip >= 6) return;
+    var now = Date.now();
+    if (now < stripBusyUntil) return; // 单轨道：等个空隙再发
+    var el = document.createElement('span');
+    el.className = 'dm' + (self ? ' dm-self' : '');
+    if (color) el.style.color = color;
+    el.textContent = text;
+    el.style.fontSize = '14px';
+    el.style.top = '7px';
+    el.style.left = stripEl.clientWidth + 'px';
+    stripEl.appendChild(el);
+    var w = el.offsetWidth || (text.length * 14);
+    var total = stripEl.clientWidth + w + 30;
+    var dur = Math.max(3500, Math.round(total / 0.11));
+    stripBusyUntil = now + (w + 60) / (total / dur);
+    activeStrip++;
+    el.style.transition = 'transform ' + dur + 'ms linear';
+    el.style.transform = 'translateX(0px)';
+    void el.offsetWidth;
+    el.style.transform = 'translateX(-' + total + 'px)';
+    setTimeout(function () { try { if (el.parentNode) el.parentNode.removeChild(el); } catch (e) {} activeStrip--; }, dur + 300);
+  }
+  function spawnDm(text, self, color) {
+    try {
+      if (dmMode === 'off') return;
+      if (dmMode === 'strip') { spawnStrip(text, self, color); return; }
+      if (!layerEl) return;
+      if (activeDm >= 24 || !layerEl.clientWidth) return;
+      var n = dmTracks(), now = Date.now(), ti = -1, i;
+      for (i = 0; i < n; i++) { if (tracks[i] <= now) { ti = i; break; } }
+      if (ti < 0) ti = Math.floor(Math.random() * n);
+      var el = document.createElement('span');
+      el.className = 'dm' + (self ? ' dm-self' : '');
+      if (color) el.style.color = color;
+      el.textContent = text;
+      var fs = layerEl.clientWidth < 560 ? 15 : 19;
+      el.style.fontSize = fs + 'px';
+      el.style.top = (ti * 40 + 8) + 'px';
+      el.style.left = layerEl.clientWidth + 'px';
+      layerEl.appendChild(el);
+      var w = el.offsetWidth || (text.length * fs);
+      var total = layerEl.clientWidth + w + 30;
+      var dur = 8000;
+      tracks[ti] = now + (w + 50) / (total / dur);
+      activeDm++;
+      el.style.transition = 'transform ' + dur + 'ms linear';
+      el.style.transform = 'translateX(0px)';
+      void el.offsetWidth;
+      el.style.transform = 'translateX(-' + total + 'px)';
+      setTimeout(function () { try { if (el.parentNode) el.parentNode.removeChild(el); } catch (e) {} activeDm--; }, dur + 300);
+    } catch (e) {}
+  }
+  function applyMode() {
+    dmMode = readMode();
+    try {
+      if (btnEl) btnEl.textContent = dmMode === 'overlay' ? '弹幕：画面' : (dmMode === 'strip' ? '弹幕：下条' : '弹幕：关');
+      if (layerEl) layerEl.style.display = dmMode === 'overlay' ? 'block' : 'none';
+      if (stripEl) stripEl.style.display = dmMode === 'strip' ? 'block' : 'none';
+      if (dmMode !== 'overlay' && layerEl) layerEl.innerHTML = '';
+      if (dmMode !== 'strip' && stripEl) stripEl.innerHTML = '';
+      try { localStorage.setItem(storageKey, dmMode); } catch (e2) {}
+    } catch (e) {}
+  }
+  function cycle() {
+    var cur = readMode();
+    var next = cur === 'overlay' ? 'strip' : (cur === 'strip' ? 'off' : 'overlay');
+    try { localStorage.setItem(storageKey, next); } catch (e) {}
+    applyMode();
+  }
+  return {
+    spawn: spawnDm,
+    apply: applyMode,
+    cycle: cycle,
+    mode: function () { return dmMode; }
+  };
+}
+
 (function () {
   var Q = new URLSearchParams(location.search);
   var roomId = Q.get('room');
@@ -42,19 +146,14 @@
   var panel = document.getElementById('roomPanel');
   panel.style.display = 'block';
   var dmLayer = document.getElementById('dmLayer');
-  dmLayer.style.display = 'block';
   var dmStrip = document.getElementById('dmStrip');
   var dmToggleBtn = document.getElementById('rmDmToggle');
-  var dmMode = 'strip';
-  try { dmMode = localStorage.getItem('vsdm2') || 'strip'; } catch (e) {}
-  if (dmMode !== 'overlay' && dmMode !== 'strip' && dmMode !== 'off') dmMode = 'overlay';
-  function applyDmMode() {
-    if (dmToggleBtn) dmToggleBtn.textContent = dmMode === 'overlay' ? '弹幕：画面' : (dmMode === 'strip' ? '弹幕：下条' : '弹幕：关');
-    if (dmStrip) dmStrip.style.display = dmMode === 'strip' ? 'block' : 'none';
-    if (dmMode !== 'overlay') dmLayer.innerHTML = '';
-    if (dmMode !== 'strip' && dmStrip) dmStrip.innerHTML = '';
-    try { localStorage.setItem('vsdm2', dmMode); } catch (e) {}
-  }
+  // 弹幕渲染引擎与播放页共用（见文件顶部 vsCreateDmEngine）；
+  // 房间默认下条（历史行为），模式偏好与播放页互通。
+  var dmEngine = vsCreateDmEngine(dmLayer, dmStrip, dmToggleBtn, 'vsdm2', 'strip');
+  // 播放页的弹幕切换按钮只在非房间模式用，房间里藏起来。
+  var pgDmBtn = document.getElementById('pgDmToggle');
+  if (pgDmBtn) pgDmBtn.style.display = 'none';
   var eps = document.querySelectorAll('.eps a');
   for (var i = 0; i < eps.length; i++) { eps[i].href += '&room=' + encodeURIComponent(roomId); }
 
@@ -107,62 +206,7 @@
     chatList.scrollTop = chatList.scrollHeight;
   }
 
-  // ---- danmaku engine ----
-  var tracks = [], activeDm = 0;
-  function dmTracks() {
-    var n = Math.max(3, Math.floor(dmLayer.clientHeight / 40));
-    while (tracks.length < n) tracks.push(0);
-    return n;
-  }
-  var stripBusyUntil = 0, activeStrip = 0;
-  function spawnStrip(text, self) {
-    if (!dmStrip || !dmStrip.clientWidth || activeStrip >= 6) return;
-    var now = Date.now();
-    if (now < stripBusyUntil) return; // single lane: wait for a gap
-    var el = document.createElement('span');
-    el.className = 'dm' + (self ? ' dm-self' : '');
-    el.textContent = text;
-    el.style.fontSize = '14px';
-    el.style.top = '7px';
-    el.style.left = dmStrip.clientWidth + 'px';
-    dmStrip.appendChild(el);
-    var w = el.offsetWidth || (text.length * 14);
-    var total = dmStrip.clientWidth + w + 30;
-    var dur = Math.max(3500, Math.round(total / 0.11));
-    stripBusyUntil = now + (w + 60) / (total / dur);
-    activeStrip++;
-    el.style.transition = 'transform ' + dur + 'ms linear';
-    el.style.transform = 'translateX(0px)';
-    void el.offsetWidth;
-    el.style.transform = 'translateX(-' + total + 'px)';
-    setTimeout(function () { if (el.parentNode) el.parentNode.removeChild(el); activeStrip--; }, dur + 300);
-  }
-  function spawnDm(text, self) {
-    if (dmMode === 'off') return;
-    if (dmMode === 'strip') { spawnStrip(text, self); return; }
-    if (activeDm >= 24 || !dmLayer.clientWidth) return;
-    var n = dmTracks(), now = Date.now(), ti = -1;
-    for (var i = 0; i < n; i++) { if (tracks[i] <= now) { ti = i; break; } }
-    if (ti < 0) ti = Math.floor(Math.random() * n);
-    var el = document.createElement('span');
-    el.className = 'dm' + (self ? ' dm-self' : '');
-    el.textContent = text;
-    var fs = dmLayer.clientWidth < 560 ? 15 : 19;
-    el.style.fontSize = fs + 'px';
-    el.style.top = (ti * 40 + 8) + 'px';
-    el.style.left = dmLayer.clientWidth + 'px';
-    dmLayer.appendChild(el);
-    var w = el.offsetWidth || (text.length * fs);
-    var total = dmLayer.clientWidth + w + 30;
-    var dur = 8000;
-    tracks[ti] = now + (w + 50) / (total / dur);
-    activeDm++;
-    el.style.transition = 'transform ' + dur + 'ms linear';
-    el.style.transform = 'translateX(0px)';
-    void el.offsetWidth;
-    el.style.transform = 'translateX(-' + total + 'px)';
-    setTimeout(function () { if (el.parentNode) el.parentNode.removeChild(el); activeDm--; }, dur + 300);
-  }
+  // ---- 弹幕渲染：共用文件顶部的 vsCreateDmEngine（dmEngine.spawn） ----
 
   // ---- playback state ----
   var pendingState = null;
@@ -232,7 +276,7 @@
       } else if (m.type === 'chat') {
         var self = (m.nick === myNick);
         addLine(m.nick, m.text, self);
-        spawnDm(self ? '我：' + m.text : (m.nick + '：' + m.text), self);
+        dmEngine.spawn(self ? '我：' + m.text : (m.nick + '：' + m.text), self);
       } else if (m.type === 'sync' || m.type === 'episode') {
         if (role !== 'host') applyState(m);
       } else if (m.type === 'host') {
@@ -271,7 +315,7 @@
       if (p) p.style.display = (st && st.exists && st.nopass) ? 'none' : '';
     }).catch(function () {});
   }
-  function showMain() { joinBox.style.display = 'none'; mainBox.style.display = 'block'; }
+  function showMain() { joinBox.style.display = 'none'; mainBox.style.display = 'block'; dmEngine.apply(); }
   var jNick = document.getElementById('rjNick');
   try { jNick.value = localStorage.getItem('vsnick') || ''; } catch (e) {}
   document.getElementById('rjGo').onclick = function () {
@@ -313,11 +357,8 @@
     try { sessionStorage.removeItem(tokenKey); } catch (e) {}
     location.href = '/play?id=' + myVid + '&s=' + myS + '&e=' + myE;
   };
-  dmToggleBtn.onclick = function () {
-    dmMode = dmMode === 'overlay' ? 'strip' : (dmMode === 'strip' ? 'off' : 'overlay');
-    applyDmMode();
-  };
-  applyDmMode();
+  if (dmToggleBtn) dmToggleBtn.onclick = function () { dmEngine.cycle(); };
+  dmEngine.apply();
   document.getElementById('rmCopy').onclick = function () {
     var url = location.href, btn = this;
     function done() { btn.textContent = '已复制 ✓'; setTimeout(function () { btn.textContent = '复制房间链接'; }, 1600); }
@@ -371,6 +412,192 @@
       location.href = '/play?id=' + vid + '&s=0&e=0&room=' + res.j.room;
     }).catch(function () { err.textContent = '网络错误，请重试'; });
   };
+})();
+
+// ---- 播放页弹幕（非房间模式）：从公开弹幕库按片名+集数取数 ----
+// 取数两步（danmu.cdnapi.us.ci，TOKEN 59382174 公开，放地址第一段）：
+//   1) GET /59382174/danmaku?name=<片名>&episode=<集号> →
+//      [{name, url}] 候选集列表（name 如“风生水起(2026)【国产剧】
+//      from tencent - 【qq】 风生水起 第1集”，url 是评论接口）；
+//   2) GET 候选 url（format=xml 改 format=json）→
+//      {count, comments:[{cid, p:"<秒>,<模式>,<颜色十进制>,[来源]>",
+//      m:"<内容>", t:<秒>, like}]}；p 里模式 1=滚动，4=底部，5=顶部。
+// 渲染复用本文件顶部的 vsCreateDmEngine（与房间同一套）；单集最
+// 多 200 条（按时间均匀取样）；无匹配、接口失败、超时一律静默，
+// 绝不影响播放。XHR + 5 秒超时（老内核不用 fetch）。
+// 实测（2026-12-01 沙箱 curl）：/danmaku 列表约 1.2 秒；评论 JSON
+// 约 1.7 秒、8000 条、约 790KB；接口回 access-control-allow-origin: *，
+// 浏览器 XHR 可直接跨域拉。
+(function () {
+  function qParam(name) {
+    var qs = location.search;
+    if (!qs) return '';
+    var parts = qs.substring(1).split('&');
+    for (var i = 0; i < parts.length; i++) {
+      var kv = parts[i].split('=');
+      if (kv.length === 2) {
+        var k = kv[0];
+        try { k = decodeURIComponent(k); } catch (e) {}
+        if (k === name) {
+          try { return decodeURIComponent(kv[1].replace(/\+/g, ' ')); } catch (err) { return kv[1]; }
+        }
+      }
+    }
+    return '';
+  }
+  function trim(s) { return (s || '').replace(/^\s+|\s+$/g, ''); }
+
+  // 房间模式不拉取弹幕：房间弹幕说了算。
+  if (qParam('room') !== '') return;
+  var video = document.getElementById('player');
+  if (!video) return;
+
+  var layer = document.getElementById('dmLayer');
+  var strip = document.getElementById('dmStrip');
+  var btn = document.getElementById('pgDmToggle');
+  // 默认开（飘过）；偏好与房间共用 'vsdm2'，房间里关了这里也关。
+  var engine = vsCreateDmEngine(layer, strip, btn, 'vsdm2', 'overlay');
+  if (btn) {
+    btn.style.display = 'block';
+    btn.onclick = function () { engine.cycle(); };
+  }
+  engine.apply();
+
+  var title = '';
+  var ta = document.querySelector('.ptitle a');
+  if (ta) title = trim(ta.textContent);
+  var epNum = parseInt(qParam('e') || '0', 10) + 1; // 弹幕接口集号从 1 开始
+  if (!title || epNum < 1) return;
+
+  var API = 'https://danmu.cdnapi.us.ci/59382174';
+
+  function xhrGet(url, timeout, cb) {
+    var x = new XMLHttpRequest();
+    var done = false;
+    function finish(ok, text) {
+      if (done) return;
+      done = true;
+      cb(ok, text);
+    }
+    try {
+      x.open('GET', url, true);
+      x.timeout = timeout;
+      x.onreadystatechange = function () {
+        if (x.readyState !== 4) return;
+        finish(x.status >= 200 && x.status < 300, x.responseText || '');
+      };
+      x.ontimeout = function () { finish(false, ''); };
+      x.onerror = function () { finish(false, ''); };
+      x.send();
+    } catch (e) {
+      finish(false, '');
+    }
+  }
+
+  // 候选集打分：片名必须出现在 name 里（以片名开头最好，排除
+  // “超人高校生在异世界也可以活的风生水起！”这类含片名的别剧）；
+  // 集号对上加分；源优先级 tencent > iqiyi > youku > migu > bilibili。
+  function srcScore(name) {
+    var m = /from\s+([a-z0-9]+)/i.exec(name || '');
+    var s = (m && m[1] || '').toLowerCase();
+    if (s === 'tencent') return 5;
+    if (s === 'iqiyi') return 4;
+    if (s === 'youku') return 3;
+    if (s === 'migu') return 2;
+    if (s === 'bilibili') return 1;
+    return 0;
+  }
+  function epHit(name, n) {
+    var ns = String(n), n2 = (n < 10 ? '0' : '') + ns;
+    return name.indexOf('第' + ns + '集') >= 0 || name.indexOf('第' + n2 + '集') >= 0 ||
+      name.indexOf('第' + ns + '话') >= 0 || name.indexOf('第' + n2 + '话') >= 0;
+  }
+  function pickCandidate(list, t, ep) {
+    var best = null, bestScore = -1, i, c, score;
+    for (i = 0; i < list.length; i++) {
+      c = list[i];
+      if (!c || !c.name || !c.url) continue;
+      if (c.name.indexOf(t) === 0) score = 100;
+      else if (c.name.indexOf(t) >= 0) score = 50;
+      else continue;
+      if (epHit(c.name, ep)) score += 10;
+      score += srcScore(c.name);
+      if (score > bestScore) { bestScore = score; best = c; }
+    }
+    return best;
+  }
+
+  function startDanmaku(comments) {
+    // 只取滚动弹幕（模式 1；4=底部、5=顶部暂不支持，跳过），按时间排序。
+    var items = [], i, c, p, parts, mode, cn, color, t;
+    for (i = 0; i < comments.length; i++) {
+      try {
+        c = comments[i];
+        if (!c || typeof c.m !== 'string' || !c.m) continue;
+        p = String(c.p || '');
+        parts = p.split(',');
+        t = (typeof c.t === 'number') ? c.t : parseFloat(parts[0]);
+        if (!isFinite(t) || t < 0) continue;
+        mode = parseInt(parts[1] || '1', 10);
+        if (mode !== 1) continue;
+        color = '';
+        cn = parseInt(parts[2] || '', 10);
+        if (isFinite(cn) && cn !== 16777215) {
+          color = '#' + ('000000' + cn.toString(16)).slice(-6);
+        }
+        items.push({ t: t, m: c.m, color: color });
+      } catch (e) {}
+    }
+    if (!items.length) return;
+    items.sort(function (a, b) { return a.t - b.t; });
+    // 单集最多 200 条：按时间均匀取样（保留全程分布，不只取前 200 条）。
+    if (items.length > 200) {
+      var sampled = [], step = items.length / 200, j;
+      for (j = 0; j < 200; j++) sampled.push(items[Math.floor(j * step)]);
+      items = sampled;
+    }
+    var ptr = 0;
+    function tick() {
+      try {
+        if (video.paused || video.ended) return;
+        var now = video.currentTime;
+        if (!isFinite(now)) return;
+        // 倒带/跳进度后 currentTime 回跳：指针复位到当前时间之后，
+        // 已播过的弹幕不再补发。
+        if (ptr > 0 && ptr <= items.length && now < items[ptr - 1].t - 1) {
+          ptr = 0;
+          while (ptr < items.length && items[ptr].t <= now) ptr++;
+        }
+        var spawned = 0;
+        while (ptr < items.length && items[ptr].t <= now && spawned < 8) {
+          engine.spawn(items[ptr].m, false, items[ptr].color);
+          ptr++;
+          spawned++;
+        }
+        // 一次到期的太多（刚加载/大幅快进）：丢弃过期项，避免刷屏。
+        while (ptr < items.length && items[ptr].t <= now) ptr++;
+      } catch (e) {}
+    }
+    setInterval(tick, 500);
+    tick();
+  }
+
+  xhrGet(API + '/danmaku?name=' + encodeURIComponent(title) + '&episode=' + epNum, 5000, function (ok, text) {
+    if (!ok) return; // 接口挂/超时：静默无弹幕，不影响播放
+    var list = null;
+    try { list = JSON.parse(text); } catch (e) { return; }
+    if (!list || !list.length) return; // 无匹配：静默不显示
+    var cand = pickCandidate(list, title, epNum);
+    if (!cand) return;
+    var url = cand.url.replace('format=xml', 'format=json');
+    xhrGet(url, 5000, function (ok2, text2) {
+      if (!ok2) return;
+      var d = null;
+      try { d = JSON.parse(text2); } catch (e) { return; }
+      if (!d || !d.comments || !d.comments.length) return;
+      try { startDanmaku(d.comments); } catch (e) {}
+    });
+  });
 })();
 
 // ---- leave-page player teardown ----

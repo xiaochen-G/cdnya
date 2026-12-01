@@ -1,4 +1,7 @@
 // progress.js — 断点续播 v1（localStorage only，无账号、无服务端接口）
+// + 阶段 1（2026-12-01）：登录用户走服务端进度（读 + 保存），
+//   服务端请求失败或超时时回落 localStorage，绝不拖住 seek、
+//   更不阻塞首屏；游客仍是纯 v1 行为，一点不动。
 // 存储：
 //   vsprog:ep:<视频ID>:<源序号>:<集序号>  {pos 秒, dur 秒, ep 集名, updated}
 //   vsprog:index                          最近观看索引 [{id,name,pic,s,e,ep,pos,dur,updated}]，最多 20 条
@@ -88,6 +91,37 @@
     return h > 0 ? h + ':' + pad(m) + ':' + pad(s) : m + ':' + pad(s);
   }
 
+  // 服务端请求（XHR，带超时；超时/失败一律按“无服务端记录”处理，
+  // 调用方再回落 localStorage）。登录态标志由 base.html 的内联脚本
+  // 在 progress.js 之前种下（window.VS_LOGGED_IN）。
+  function ajaxJSON(method, url, body, timeout, cb) {
+    var x = new XMLHttpRequest();
+    var done = false;
+    function finish(ok, text) {
+      if (done) return;
+      done = true;
+      cb(ok, text);
+    }
+    try {
+      x.open(method, url, true);
+      x.timeout = timeout || 2000;
+      x.onreadystatechange = function () {
+        if (x.readyState !== 4) return;
+        finish(x.status >= 200 && x.status < 300, x.responseText || '');
+      };
+      x.ontimeout = function () { finish(false, ''); };
+      x.onerror = function () { finish(false, ''); };
+      if (body !== null && body !== undefined) {
+        x.setRequestHeader('Content-Type', 'application/json');
+        x.send(body);
+      } else {
+        x.send();
+      }
+    } catch (e) {
+      finish(false, '');
+    }
+  }
+
   function showToast(text) {
     var t = document.getElementById('vsToast');
     if (!t) {
@@ -123,8 +157,18 @@
   function trim(s) { return (s || '').replace(/^\s+|\s+$/g, ''); }
 
   // ---------- 对外：详情页“继续观看” ----------
-  function renderDetailResume(mount, videoId) {
-    if (!mount || !videoId) return;
+  function renderResumeLink(mount, videoId, s, e, epName, pos) {
+    var a = document.createElement('a');
+    a.className = 'rm-btn';
+    a.style.cssText = 'display:inline-block;text-decoration:none;margin-top:10px;';
+    a.href = '/play?id=' + videoId + '&s=' + s + '&e=' + e;
+    a.textContent = '▶ 继续观看：' + (epName || ('第 ' + (e + 1) + ' 集')) + ' ' + fmtTime(pos);
+    mount.appendChild(a);
+    mount.style.display = 'block';
+  }
+
+  // 本地（游客）路径：原 v1 逻辑原样保留。
+  function renderDetailResumeLocal(mount, videoId) {
     var arr = getIndex(), ent = null, i;
     for (i = 0; i < arr.length; i++) {
       if (String(arr[i].id) === String(videoId)) { ent = arr[i]; break; }
@@ -133,13 +177,25 @@
     var rec = readEp(ent.id, ent.s, ent.e);
     if (!rec || rec.pos <= RESUME_MIN) return;
     if (rec.ep && ent.ep && rec.ep !== ent.ep) return; // 集名对不上：源方重排过，不显示
-    var a = document.createElement('a');
-    a.className = 'rm-btn';
-    a.style.cssText = 'display:inline-block;text-decoration:none;margin-top:10px;';
-    a.href = '/play?id=' + ent.id + '&s=' + ent.s + '&e=' + ent.e;
-    a.textContent = '▶ 继续观看：' + (ent.ep || ('第 ' + (ent.e + 1) + ' 集')) + ' ' + fmtTime(ent.pos);
-    mount.appendChild(a);
-    mount.style.display = 'block';
+    renderResumeLink(mount, videoId, ent.s, ent.e, ent.ep, ent.pos);
+  }
+
+  function renderDetailResume(mount, videoId) {
+    if (!mount || !videoId) return;
+    if (window.VS_LOGGED_IN) {
+      // 登录用户：先读服务端最新进度；失败、无记录或超时都回落本地。
+      ajaxJSON('GET', '/api/progress?video_id=' + videoId, null, 1500, function (ok, text) {
+        var d = null;
+        if (ok) { try { d = JSON.parse(text); } catch (e) {} }
+        if (d && d.found && d.pos > RESUME_MIN && d.dur > 0) {
+          renderResumeLink(mount, videoId, d.src, d.ep, d.ep_name, d.pos);
+        } else {
+          renderDetailResumeLocal(mount, videoId);
+        }
+      });
+      return;
+    }
+    renderDetailResumeLocal(mount, videoId);
   }
 
   window.VSProgress = {
@@ -175,11 +231,56 @@
   var epName = currentEpName();
   var vName = videoName();
   var poster = video.getAttribute('poster') || '';
+  // 登录用户：服务端进度优先，本地记录是兜底；游客：纯本地 v1。
+  var LOGGED = !!window.VS_LOGGED_IN;
+  var serverReady = !LOGGED; // 游客无服务端记录可等；登录用户等接口返回或超时
   var saved = readEp(vid, srcIdx, epIdx);
   // 集名核对：保存的集名与当前页集名不一致，说明源方重排了，丢弃本集记录。
   if (saved && saved.ep && epName && saved.ep !== epName) {
     lsDel(epKey(vid, srcIdx, epIdx));
     saved = null;
+  }
+
+  function postServerProgress(pos, dur, done) {
+    if (!LOGGED) return;
+    var payload = { video_id: vid, src: srcIdx, ep: epIdx,
+      pos: Math.floor(pos), dur: Math.floor(dur), ep_name: epName, updated: Date.now() };
+    if (done) payload.done = true;
+    ajaxJSON('POST', '/api/progress', JSON.stringify(payload), 5000, function () {});
+  }
+
+  // 服务端记录进来后的取舍：集名对不上丢弃；本地比服务端新
+  // （上次 pagehide 时服务端没来得及写）就把本地推上去、续播仍用
+  // 本地；否则续播用服务端记录。
+  function useServerRecord(rec) {
+    if (!rec || !rec.found) return;
+    if (rec.ep_name && epName && rec.ep_name !== epName) return;
+    if (saved && saved.updated && rec.updated && saved.updated > rec.updated) {
+      postServerProgress(saved.pos, saved.dur, false);
+      return;
+    }
+    if (rec.pos > RESUME_MIN) {
+      saved = { pos: rec.pos, dur: rec.dur, ep: rec.ep_name || epName, updated: rec.updated };
+    } else {
+      saved = null;
+    }
+  }
+
+  if (LOGGED) {
+    ajaxJSON('GET', '/api/progress?video_id=' + vid + '&src=' + srcIdx + '&ep=' + epIdx, null, 1500,
+      function (ok, text) {
+        if (ok) {
+          var d = null;
+          try { d = JSON.parse(text); } catch (e) {}
+          if (d) useServerRecord(d);
+        }
+        serverReady = true;
+        attemptSeek();
+      });
+    // 兜底：接口再慢也不拖住 seek，最多等 1.8 秒就按本地记录续播。
+    setTimeout(function () {
+      if (!serverReady) { serverReady = true; attemptSeek(); }
+    }, 1800);
   }
 
   // 播放页加载即把片名/集名/海报写入最近观看索引（位置等首次保存时再填）。
@@ -191,6 +292,7 @@
     for (var i = 0; i < arr.length; i++) {
       if (String(arr[i].id) === String(vid) && arr[i].s === srcIdx && arr[i].e === epIdx) { delIndex(vid); break; }
     }
+    if (LOGGED) postServerProgress(0, 0, true);
   }
 
   // ---------- 续播 ----------
@@ -213,6 +315,7 @@
 
   function attemptSeek() {
     if (seekDone || userSeeked || !saved) return;
+    if (!serverReady) return; // 登录用户：等服务端进度回来（或超时）再 seek
     var dur = video.duration;
     if (!isFinite(dur) || dur <= 0) return; // 元数据还没好 / 直播流：等 loadedmetadata
     if (saved.pos <= RESUME_MIN) { seekDone = true; return; }
@@ -239,6 +342,7 @@
 
   // ---------- 保存 ----------
   var lastSaveAt = 0, lastSavedPos = -1;
+  var lastServerSaveAt = 0;
 
   function saveNow() {
     if (video.ended) return;
@@ -254,6 +358,12 @@
     lastSaveAt = Date.now();
     putIndex({ id: vid, name: vName, pic: poster, s: srcIdx, e: epIdx, ep: epName,
       pos: Math.floor(pos), dur: Math.floor(dur), updated: Date.now() });
+    // 登录用户：本地照写（永远是兜底），同时写服务端（同样 5 秒节流；
+    // 服务端写失败不影响本地，下次打开播放页会把更新的本地记录推上去）。
+    if (LOGGED && Date.now() - lastServerSaveAt >= 5000) {
+      lastServerSaveAt = Date.now();
+      postServerProgress(pos, dur, false);
+    }
   }
 
   video.addEventListener('timeupdate', function () {

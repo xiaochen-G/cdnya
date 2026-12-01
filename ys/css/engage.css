@@ -1,0 +1,10 @@
+/* engage.css — 阶段 2C：详情页评分器 / 订阅按钮 / 人名链接 / 有更新角标 */
+.ratebox { display:flex; align-items:center; flex-wrap:wrap; gap:10px; margin:10px 0 2px; font-size:14px; }
+.rate-avg { color:var(--body); font-weight:700; }
+.stars { display:inline-flex; align-items:center; }
+.star { background:none; border:0; padding:0 2px; font-size:24px; line-height:1; color:#CBD5E1; cursor:pointer; }
+.star.on { color:#F59E0B; }
+.rate-tip { font-size:13px; color:var(--sub); }
+.plink { color:var(--accent); text-decoration:none; }
+.plink:hover { text-decoration:underline; }
+.bdg-upd { position:absolute; right:8px; top:8px; background:#EF4444; color:#fff; font-size:11px; font-weight:700; padding:3px 9px; border-radius:999px; max-width:calc(100% - 16px); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
