@@ -121,27 +121,78 @@
   }
 
   // ---------- 登录 / 注册表单 ----------
+  function getTsToken(form) {
+    var t = '';
+    try {
+      var inp = form.querySelector('[name="cf-turnstile-response"]');
+      if (inp) t = inp.value || '';
+      if (!t && window.turnstile && window.turnstile.getResponse) {
+        t = window.turnstile.getResponse() || '';
+      }
+    } catch (e) { t = ''; }
+    return t;
+  }
+
+  function resetTs() {
+    try { if (window.turnstile && window.turnstile.reset) window.turnstile.reset(); } catch (e) {}
+  }
+
   function bindAuthForm() {
     var form = document.getElementById('authForm');
     if (!form) return;
     var errBox = document.getElementById('authErr');
+    var isReg = form.getAttribute('data-register') === '1';
+    // 注册页：获取验证码按钮（60 秒倒计时）。
+    var codeBtn = document.getElementById('sendCodeBtn');
+    if (codeBtn) {
+      codeBtn.addEventListener('click', function () {
+        var email = form.email ? form.email.value.trim() : '';
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+          if (errBox) { errBox.textContent = '请先填正确的邮箱地址'; errBox.style.display = 'block'; }
+          return;
+        }
+        codeBtn.disabled = true;
+        ajax('POST', '/api/send-code', JSON.stringify({ email: email, turnstile: getTsToken(form) }), 10000,
+          function (ok, status, text) {
+            var d = parseJSON(text);
+            if (!ok || !d || !d.ok) {
+              var msg = (d && d.error) ? d.error : '发送失败，请重试';
+              if (errBox) { errBox.textContent = msg; errBox.style.display = 'block'; }
+              resetTs();
+              codeBtn.disabled = false;
+              return;
+            }
+            if (errBox) errBox.style.display = 'none';
+            var left = 60;
+            codeBtn.textContent = left + 's 后重发';
+            var timer = setInterval(function () {
+              left--;
+              if (left <= 0) {
+                clearInterval(timer);
+                codeBtn.disabled = false;
+                codeBtn.textContent = '获取验证码';
+              } else {
+                codeBtn.textContent = left + 's 后重发';
+              }
+            }, 1000);
+          });
+      });
+    }
     form.addEventListener('submit', function (ev) {
       ev.preventDefault();
       var btn = form.querySelector('button[type="submit"]');
       var u = form.username ? form.username.value : '';
       var p = form.password ? form.password.value : '';
       // 注册页的 Turnstile token（登录页没有验证框，取不到就传空串）。
-      var tsToken = '';
-      try {
-        var tsInput = form.querySelector('[name="cf-turnstile-response"]');
-        if (tsInput) tsToken = tsInput.value || '';
-        if (!tsToken && window.turnstile && window.turnstile.getResponse) {
-          tsToken = window.turnstile.getResponse() || '';
-        }
-      } catch (e) { tsToken = ''; }
+      var tsToken = getTsToken(form);
+      var body = { username: u, password: p, turnstile: tsToken };
+      if (isReg) {
+        body.email = form.email ? form.email.value.trim() : '';
+        body.code = form.code ? form.code.value.trim() : '';
+      }
       if (errBox) errBox.style.display = 'none';
       if (btn) btn.disabled = true;
-      ajax('POST', form.getAttribute('data-action'), JSON.stringify({ username: u, password: p, turnstile: tsToken }), 10000,
+      ajax('POST', form.getAttribute('data-action'), JSON.stringify(body), 10000,
         function (ok, status, text) {
           if (btn) btn.disabled = false;
           var d = parseJSON(text);
@@ -149,7 +200,7 @@
             var msg = (d && d.error) ? d.error : '请求失败，请重试';
             if (errBox) { errBox.textContent = msg; errBox.style.display = 'block'; }
             // 注册失败时重置验证框，让用户可以重新验证再提交。
-            try { if (window.turnstile && window.turnstile.reset) window.turnstile.reset(); } catch (e) {}
+            resetTs();
             return;
           }
           window.VS_LOGGED_IN = true;
