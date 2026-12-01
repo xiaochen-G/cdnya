@@ -261,3 +261,8 @@ html[data-theme="dark"] .rm-err,
 html[data-theme="dark"] .rm-card .rm-err{ color:#F87171; }
 html[data-theme="dark"] .rm-status.on{ color:#34D399; }
 html[data-theme="dark"] .cl-item.self b{ color:#FBBF24; }
+
+/* 返回顶部按钮（前台所有页：下滑 300px 后出现，点一下回顶部） */
+.totop { position:fixed; right:16px; bottom:20px; width:46px; height:46px; border:0; border-radius:50%; background:var(--grad); color:#fff; font-size:22px; line-height:1; cursor:pointer; box-shadow:0 6px 18px rgba(37,99,235,.35); z-index:50; opacity:0; visibility:hidden; transform:translateY(8px); transition:opacity .2s, visibility .2s, transform .2s; padding:0 0 2px; }
+.totop.show { opacity:1; visibility:visible; transform:translateY(0); }
+.totop:hover { filter:brightness(1.06); }
