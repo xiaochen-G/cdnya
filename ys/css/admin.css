@@ -79,3 +79,8 @@
     table { font-size:13.5px; }
     th, td { padding:8px 8px; }
   }
+
+  /* 返回顶部按钮（下滑 300px 后出现，点一下回顶部；只在后台页） */
+  .totop { position:fixed; right:16px; bottom:20px; width:46px; height:46px; border:0; border-radius:50%; background:var(--grad); color:#fff; font-size:22px; line-height:1; cursor:pointer; box-shadow:0 6px 18px rgba(37,99,235,.35); z-index:50; opacity:0; visibility:hidden; transform:translateY(8px); transition:opacity .2s, visibility .2s, transform .2s; padding:0 0 2px; }
+  .totop.show { opacity:1; visibility:visible; transform:translateY(0); }
+  .totop:hover { filter:brightness(1.06); }
