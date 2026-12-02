@@ -153,10 +153,10 @@
     .hero p { font-size:15px; }
     .hero .searchbar { margin-right:0; margin-top:18px; }
     .mascot-hero { height:120px; right:8px; bottom:auto; top:-14px; }
-    .stats { grid-template-columns:repeat(3,minmax(0,1fr)); gap:9px; }
-    .stat { padding:11px 12px; border-radius:16px; flex-direction:column; align-items:flex-start; gap:1px; }
-    .stat b { font-size:14px; }
-    .stat span { font-size:12px; }
+    .stats { grid-template-columns:repeat(5,minmax(0,1fr)); gap:7px; }
+    .stat { padding:8px 5px; border-radius:14px; flex-direction:column; align-items:flex-start; gap:1px; }
+    .stat b { font-size:12px; white-space:normal; line-height:1.35; }
+    .stat span { font-size:11px; }
     .grid { grid-template-columns:repeat(auto-fill,minmax(142px,1fr)); gap:12px; }
     .panel { padding:10px 16px 14px; }
     .searchbar select { max-width:98px; }
