@@ -1,0 +1,52 @@
+/* engage.css — 阶段 2C：详情页评分器 / 订阅按钮 / 人名链接 / 有更新角标 */
+.ratebox { display:flex; align-items:center; flex-wrap:wrap; gap:10px; margin:10px 0 2px; font-size:14px; }
+.rate-avg { color:var(--body); font-weight:700; }
+.stars { display:inline-flex; align-items:center; }
+.star { background:none; border:0; padding:0 2px; font-size:24px; line-height:1; color:#CBD5E1; cursor:pointer; }
+.star.on { color:#F59E0B; }
+.rate-tip { font-size:13px; color:var(--sub); }
+.plink { color:var(--accent); text-decoration:none; }
+.plink:hover { text-decoration:underline; }
+.bdg-upd { position:absolute; right:8px; top:8px; background:#EF4444; color:#fff; font-size:11px; font-weight:700; padding:3px 9px; border-radius:999px; max-width:calc(100% - 16px); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+
+/* 用户中心空状态彩色卡片（只作用于 /user 的五个区：选择器带区 id，详情页不受影响；空卡片须占满整行，否则只剩窄窄一列） */
+#uprog + .grid > .empty, #ufavs + .grid > .empty, #uhist + .grid > .empty,
+#ufollows + .grid > .empty, #urates + .grid > .empty {
+  grid-column: 1 / -1;
+  border-radius: 20px;
+  border: 1px solid;
+  padding: 30px 20px 26px;
+  font-size: 15px;
+  line-height: 1.8;
+}
+#uprog + .grid > .empty::before, #ufavs + .grid > .empty::before, #uhist + .grid > .empty::before,
+#ufollows + .grid > .empty::before, #urates + .grid > .empty::before {
+  content: "";
+  display: block;
+  width: 52px; height: 52px;
+  margin: 0 auto 14px;
+  border-radius: 50%;
+  background: rgba(255,255,255,.75);
+  font-size: 24px; line-height: 52px; text-align: center;
+}
+#uprog + .grid > .empty { background:#EAF2FE; border-color:#C7DBFB; color:#3D4E68; }
+#uprog + .grid > .empty::before { content:"▶"; color:#FF6A00; }
+#ufavs + .grid > .empty { background:#FDEEF3; border-color:#F9C9D8; color:#3D4E68; }
+#ufavs + .grid > .empty::before { content:"♥"; color:#E11D48; }
+#uhist + .grid > .empty { background:#E9F9F1; border-color:#BDEEDD; color:#3D4E68; }
+#uhist + .grid > .empty::before { content:"↻"; color:#059669; }
+#ufollows + .grid > .empty { background:#F1EAFE; border-color:#D9C8FB; color:#3D4E68; }
+#ufollows + .grid > .empty::before { content:"✦"; color:#7C3AED; }
+#urates + .grid > .empty { background:#FFF4E5; border-color:#FBDDB0; color:#3D4E68; }
+#urates + .grid > .empty::before { content:"★"; color:#D97706; }
+/* 深色模式：淡彩改半透明深底 */
+html[data-theme="dark"] #uprog + .grid > .empty { background:rgba(255,106,0,.16); border-color:rgba(255,106,0,.4); color:#B7C5DB; }
+html[data-theme="dark"] #uprog + .grid > .empty::before { background:rgba(255,255,255,.08); color:#FFA25E; }
+html[data-theme="dark"] #ufavs + .grid > .empty { background:rgba(225,29,72,.14); border-color:rgba(225,29,72,.4); color:#B7C5DB; }
+html[data-theme="dark"] #ufavs + .grid > .empty::before { background:rgba(255,255,255,.08); color:#FB7185; }
+html[data-theme="dark"] #uhist + .grid > .empty { background:rgba(5,150,105,.15); border-color:rgba(5,150,105,.4); color:#B7C5DB; }
+html[data-theme="dark"] #uhist + .grid > .empty::before { background:rgba(255,255,255,.08); color:#34D399; }
+html[data-theme="dark"] #ufollows + .grid > .empty { background:rgba(124,58,237,.16); border-color:rgba(124,58,237,.4); color:#B7C5DB; }
+html[data-theme="dark"] #ufollows + .grid > .empty::before { background:rgba(255,255,255,.08); color:#A78BFA; }
+html[data-theme="dark"] #urates + .grid > .empty { background:rgba(217,119,6,.15); border-color:rgba(217,119,6,.4); color:#B7C5DB; }
+html[data-theme="dark"] #urates + .grid > .empty::before { background:rgba(255,255,255,.08); color:#FBBF24; }
