@@ -894,49 +894,92 @@ function todayRows() {
   return (src || []).slice().sort((a, b) => (Number(a.timestamp) || 0) - (Number(b.timestamp) || 0));
 }
 
-/* Today's traffic, computed by integrating the per-minute speeds
-   (net_in_speed / net_out_speed, bytes/sec) over time. History rows do NOT
-   carry cumulative net_rx/net_tx (only live WS samples do, via the server
-   object), so subtracting cumulative totals can only see back to page load.
-   Integrating speeds gives the true full-day value from the 24h history.
-   Each row's speed is applied over [its timestamp, next row's timestamp]
-   (last row: until now); only the part inside today (>= local midnight)
-   counts. Returns {down, up, since}; since is the earliest covered time
-   when the history does not reach back to midnight (else null). */
-function todayTraffic() {
-  const rows = todayRows();
-  if (!rows.length) return null;
+/* ---- Today's traffic: cumulative counters + a local midnight baseline ----
+   The history API does NOT store cumulative net_rx/net_tx (only instantaneous
+   speeds), and integrating those speeds overcounts bursty traffic ~3x
+   (verified: 2.42 GB integrated vs 740 MB from the agent's own monthly
+   counter for the same period). So today's traffic is computed from the
+   server's cumulative counters (net_rx/net_tx — accurate kernel counters):
+   today = current cumulative - baseline cumulative at local midnight.
+   The baseline lives in localStorage (per server, per day) so it survives
+   reloads. On the first view of a day the baseline is set then; if the agent
+   itself started today (history begins today) the monthly counter equals
+   today's traffic, so the baseline is backfilled from it (today = monthly)
+   instead of counting from first view. Returns {down, up, since}; since is
+   the baseline time when coverage starts after midnight (else null). */
+function todayKey(srvId) {
+  const d = new Date();
+  const y = d.getFullYear(), m = String(d.getMonth() + 1).padStart(2, '0'), dd = String(d.getDate()).padStart(2, '0');
+  return 'cfsm_today_base_' + (srvId || '') + '_' + y + '-' + m + '-' + dd;
+}
+function readTodayBaseline(srvId) {
+  try {
+    const raw = localStorage.getItem(todayKey(srvId));
+    if (!raw) return null;
+    const b = JSON.parse(raw);
+    if (!b || typeof b.rx !== 'number' || typeof b.tx !== 'number') return null;
+    return b;
+  } catch (_) { return null; }
+}
+function writeTodayBaseline(srvId, b) {
+  try { localStorage.setItem(todayKey(srvId), JSON.stringify(b)); } catch (_) {}
+}
+function ensureTodayBaseline(srv) {
+  if (!srv || !srv.id) return null;
+  let b = readTodayBaseline(srv.id);
+  if (b) return b;
+  const curRx = Number(srv.net_rx), curTx = Number(srv.net_tx);
+  if (!isFinite(curRx) || !isFinite(curTx)) return null;
   const nowMs = Date.now();
   const d = new Date(nowMs);
   const midnight = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
-  let down = 0, up = 0, haveData = false, earliest = null;
-  for (let i = 0; i < rows.length; i++) {
-    const r = rows[i];
-    const inSpd = (typeof r.net_in_speed === 'number') ? Math.max(0, Number(r.net_in_speed)) : null;
-    const outSpd = (typeof r.net_out_speed === 'number') ? Math.max(0, Number(r.net_out_speed)) : null;
-    if (inSpd === null && outSpd === null) continue;
-    const t0 = Number(r.timestamp) || 0;
-    const t1 = (i + 1 < rows.length) ? (Number(rows[i + 1].timestamp) || nowMs) : nowMs;
-    if (t1 <= midnight) continue; /* entirely before today */
-    const segStart = Math.max(t0, midnight);
-    const segEnd = Math.min(t1, nowMs);
-    if (segEnd <= segStart) continue;
-    const dtSec = (segEnd - segStart) / 1000;
-    down += (inSpd || 0) * dtSec;
-    up += (outSpd || 0) * dtSec;
-    haveData = true;
-    if (earliest === null || t0 < earliest) earliest = t0;
+  /* Did the agent start today? If the earliest history row is after
+     midnight, the agent (and its monthly counter) began today, so the
+     monthly total IS today's traffic — backfill the baseline from it. */
+  const rows = todayRows();
+  let agentStartedToday = false;
+  if (rows.length) {
+    let earliest = Infinity;
+    for (const r of rows) { const t = Number(r.timestamp) || Infinity; if (t < earliest) earliest = t; }
+    agentStartedToday = isFinite(earliest) && earliest >= midnight;
   }
-  if (!haveData) return null;
+  if (agentStartedToday) {
+    const mRx = Number(srv.net_rx_monthly), mTx = Number(srv.net_tx_monthly);
+    if (isFinite(mRx) && isFinite(mTx) && mRx >= 0 && mTx >= 0 && mRx <= curRx && mTx <= curTx) {
+      b = { rx: curRx - mRx, tx: curTx - mTx, setAt: midnight, backfilled: true };
+      writeTodayBaseline(srv.id, b);
+      return b;
+    }
+  }
+  /* Otherwise count from first view today (honest "since HH:MM" note). */
+  b = { rx: curRx, tx: curTx, setAt: nowMs, backfilled: false };
+  writeTodayBaseline(srv.id, b);
+  return b;
+}
+function todayTraffic(srv) {
+  const s = srv || currentServer;
+  if (!s || typeof s.net_rx !== 'number' || typeof s.net_tx !== 'number') return null;
+  const b = ensureTodayBaseline(s);
+  if (!b) return null;
+  const curRx = Number(s.net_rx), curTx = Number(s.net_tx);
+  /* Counters can reset (agent restart): if current is below the baseline,
+     the baseline is stale — reset it to now and count from here. */
+  if (curRx < b.rx || curTx < b.tx) {
+    const nb = { rx: curRx, tx: curTx, setAt: Date.now(), backfilled: false };
+    writeTodayBaseline(s.id, nb);
+    return { down: 0, up: 0, since: nb.setAt };
+  }
+  const d = new Date();
+  const midnight = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
   return {
-    down: Math.max(0, Math.round(down)),
-    up: Math.max(0, Math.round(up)),
-    since: (earliest !== null && earliest > midnight) ? earliest : null,
+    down: Math.max(0, Math.round(curRx - b.rx)),
+    up: Math.max(0, Math.round(curTx - b.tx)),
+    since: (b.backfilled || (b.setAt || 0) <= midnight) ? null : b.setAt,
   };
 }
 
-/* Peak in/out speed for TODAY (same 24h source as todayTraffic, matching
-   Komari's network card), with the time it occurred. */
+/* Peak in/out speed for TODAY, from the 24h history speeds (a max, so
+   sparse sampling is fine here — unlike integrating speeds for a total). */
 function peakSpeed() {
   const rows = todayRows();
   let inPeak = null, outPeak = null;
