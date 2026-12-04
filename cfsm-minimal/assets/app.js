@@ -83,7 +83,7 @@ const I18N = {
     wsPaused: '实时连接已暂停', wsTimeoutTitle: '实时连接已暂停',
     wsTimeoutDesc: '已达到后台设置的实时连接时长上限。是否继续保持实时更新？',
     resume: '继续连接', stop: '不再连接',
-    history: '历史曲线', latency: '延迟 / 丢包', timeout: '超时',
+    history: '历史曲线', latency: '延迟 / 丢包', latency3: '三网延迟', timeout: '超时',
     gpu: '显卡', os: '系统', arch: '架构', kernel: '内核', region: '地区',
     cpuCores: '核心', traffic: '流量', totalTraffic: '累计流量',
     inSpeed: '入站', outSpeed: '出站', readSpeed: '读', writeSpeed: '写',
@@ -102,7 +102,7 @@ const I18N = {
     wsPaused: 'Live connection paused', wsTimeoutTitle: 'Live connection paused',
     wsTimeoutDesc: 'The admin-configured live connection time limit was reached. Keep the live updates on?',
     resume: 'Resume', stop: 'Stop',
-    history: 'History', latency: 'Latency / Loss', timeout: 'Timeout',
+    history: 'History', latency: 'Latency / Loss', latency3: 'CN latency', timeout: 'Timeout',
     gpu: 'GPU', os: 'OS', arch: 'Arch', kernel: 'Kernel', region: 'Region',
     cpuCores: 'Cores', traffic: 'Traffic', totalTraffic: 'Total traffic',
     inSpeed: 'In', outSpeed: 'Out', readSpeed: 'Read', writeSpeed: 'Write',
@@ -592,6 +592,24 @@ function renderTopStats() {
 
 function barClass(pct) { return pct >= 90 ? 'bad' : pct >= 75 ? 'warn' : ''; }
 
+function homeLatencyHTML(s) {
+  const cfg = siteConfig || {};
+  const carriers = [
+    { key: 'ct', name: cfg.custom_ct_name || '电信' },
+    { key: 'cu', name: cfg.custom_cu_name || '联通' },
+    { key: 'cm', name: cfg.custom_cm_name || '移动' },
+  ];
+  const cells = carriers.map((c) => {
+    const lv = latVal(s['ping_' + c.key]);
+    if (!lv.show) return '';
+    const txt = lv.timeout ? t('timeout') : (Math.round(lv.value) + 'ms');
+    const cls = lv.timeout ? 'bad' : (lv.value >= 200 ? 'bad' : lv.value >= 100 ? 'warn' : '');
+    return '<div class="lat-cell"><span class="lat-name">' + esc(c.name) + '</span><b class="num ' + cls + '">' + esc(txt) + '</b></div>';
+  }).filter(Boolean);
+  if (!cells.length) return '';
+  return '<div class="srv-lat"><div class="lat-label">' + t('latency3') + '</div><div class="lat-grid">' + cells.join('') + '</div></div>';
+}
+
 function serverRowHTML(s) {
   const on = isOnline(s);
   const cpuPct = clamp(Number(s.cpu) || 0, 0, 100);
@@ -599,6 +617,9 @@ function serverRowHTML(s) {
   const diskPct = (Number(s.disk_total) || 0) ? clamp((Number(s.disk_used) || 0) / Number(s.disk_total) * 100, 0, 100) : 0;
   const sub = [s.os, s.region, (s.cpu_cores ? s.cpu_cores + (lang === 'en' ? ' cores' : ' 核') : '')].filter(Boolean).join(' · ');
   const uptime = on ? fmtUptime(s.boot_time) : t('offline');
+  const cpuSize = s.cpu_cores ? (s.cpu_cores + (lang === 'en' ? ' cores' : ' 核')) : '';
+  const memSize = (Number(s.ram_total) || 0) ? (fmtMB(s.ram_used) + ' / ' + fmtMB(s.ram_total)) : '';
+  const diskSize = (Number(s.disk_total) || 0) ? (fmtMB(s.disk_used) + ' / ' + fmtMB(s.disk_total)) : '';
   return '<div class="server-row" data-server="' + esc(s.id) + '" role="link" tabindex="0">'
     + '<div class="srv-head">'
     + '<span class="dot ' + (on ? 'on' : 'off') + '"></span>'
@@ -609,14 +630,18 @@ function serverRowHTML(s) {
     + '</div>'
     + '<div class="srv-metrics">'
     + '<div class="mini"><div class="bar-label"><span>CPU</span><b class="num">' + cpuPct.toFixed(1) + '%</b></div>'
-    + '<div class="bar"><i class="' + barClass(cpuPct) + '" style="width:' + cpuPct.toFixed(1) + '%"></i></div></div>'
+    + '<div class="bar"><i class="' + barClass(cpuPct) + '" style="width:' + cpuPct.toFixed(1) + '%"></i></div>'
+    + (cpuSize ? '<div class="mini-sub num">' + esc(cpuSize) + '</div>' : '') + '</div>'
     + '<div class="mini"><div class="bar-label"><span>' + t('memory') + '</span><b class="num">' + memPct.toFixed(1) + '%</b></div>'
-    + '<div class="bar"><i class="' + barClass(memPct) + '" style="width:' + memPct.toFixed(1) + '%"></i></div></div>'
-    + '<div class="mini"><div class="bar-label"><span>' + t('disk') + '</span><b class="num">' + fmtMB(s.disk_used) + ' / ' + fmtMB(s.disk_total) + '</b></div>'
-    + '<div class="bar"><i class="' + barClass(diskPct) + '" style="width:' + diskPct.toFixed(1) + '%"></i></div></div>'
+    + '<div class="bar"><i class="' + barClass(memPct) + '" style="width:' + memPct.toFixed(1) + '%"></i></div>'
+    + (memSize ? '<div class="mini-sub num">' + esc(memSize) + '</div>' : '') + '</div>'
+    + '<div class="mini"><div class="bar-label"><span>' + t('disk') + '</span><b class="num">' + diskPct.toFixed(1) + '%</b></div>'
+    + '<div class="bar"><i class="' + barClass(diskPct) + '" style="width:' + diskPct.toFixed(1) + '%"></i></div>'
+    + (diskSize ? '<div class="mini-sub num">' + esc(diskSize) + '</div>' : '') + '</div>'
     + '<div class="mini mini-net"><div class="bar-label"><span>' + t('network') + '</span></div>'
     + '<div class="speed"><span class="down">↓ ' + fmtSpeed(s.net_in_speed) + '</span> <span class="up">↑ ' + fmtSpeed(s.net_out_speed) + '</span></div></div>'
     + '</div>'
+    + homeLatencyHTML(s)
     + '</div>';
 }
 

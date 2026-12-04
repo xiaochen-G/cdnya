@@ -194,6 +194,18 @@ button { font: inherit; color: inherit; }
 }
 .mini .bar-label b { color: var(--text); font-weight: 650; font-size: 13px; }
 .mini-net .speed { font-size: 13.5px; margin-top: 2px; }
+.mini-sub { color: var(--muted); font-size: 11.5px; margin-top: 5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.srv-lat {
+  border-top: 1px solid var(--border);
+  padding-top: 10px;
+}
+.lat-label { color: var(--muted); font-size: 12px; margin-bottom: 7px; }
+.lat-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.lat-cell { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; min-width: 0; }
+.lat-name { color: var(--muted); font-size: 12.5px; white-space: nowrap; }
+.lat-cell b { font-size: 13.5px; font-weight: 650; white-space: nowrap; }
+.lat-cell b.warn { color: var(--bar-fill-warn); }
+.lat-cell b.bad { color: var(--danger); }
 .bar { height: 6px; background: var(--bar-bg); border-radius: 3px; overflow: hidden; }
 .bar > i { display: block; height: 100%; background: var(--bar-fill); border-radius: 3px; }
 .bar > i.warn { background: var(--bar-fill-warn); }
