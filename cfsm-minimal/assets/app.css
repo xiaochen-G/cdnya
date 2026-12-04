@@ -455,7 +455,7 @@ button { font: inherit; color: inherit; }
   .metric { padding: 10px 12px; }
   .metric .m-value { font-size: 16px; }
   .metric-grid { gap: 8px; margin: 14px 0 18px; }
-  .srv-name { font-size: 15px; }
+  .srv-name { font-size: 14px; } /* v10.8: -1px so the full name fits in a 4-col card (was 15px, ~3px over at weight 650) */
   .srv-metrics { gap: 12px 16px; }
   /* ---- desktop small cards, 4 per row (Dario 2026-12-04: 一行四个) ----
      Desktop-only: wider container + the server list becomes a grid of
