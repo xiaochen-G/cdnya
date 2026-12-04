@@ -718,7 +718,12 @@ function trafficQuotaHTML(s) {
   const up = Number(s.net_tx_monthly) || 0;
   const calc = String(s.traffic_calc_type || 'total').toLowerCase();
   const used = (calc === 'max') ? Math.max(down, up) : down + up;
-  const limit = Number(s.traffic_limit) || 0;
+  /* traffic_limit is stored in GB (upstream convention: the admin panel
+     labels it "流量限制 (GB)" and the built-in frontend multiplies by
+     1024^3 when displaying). Convert to bytes so fmtBytes/remaining and
+     the progress bar are correct — without this, a 1000 GB limit showed
+     as "1000 B" and remaining as "0 B". */
+  const limit = (Number(s.traffic_limit) || 0) * 1024 * 1024 * 1024;
   const boot = Number(s.boot_time) || 0;
   if (!used && !limit && !boot) return '';
   const remaining = limit > 0 ? Math.max(0, limit - used) : null;
@@ -1445,7 +1450,7 @@ function renderDetailView() {
   const monthlyDown = Number(s.net_rx_monthly) || 0;
   const monthlyUp = Number(s.net_tx_monthly) || 0;
   const monthlyTotal = monthlyDown + monthlyUp;
-  const limit = Number(s.traffic_limit) || 0;
+  const limit = (Number(s.traffic_limit) || 0) * 1024 * 1024 * 1024; /* GB → bytes, same as trafficQuotaHTML */
   let netHTML = '<div class="chart-card"><h3>' + t('netStats') + '</h3>';
   if (today) {
     const sinceTxt = today.since
