@@ -118,7 +118,7 @@ const I18N = {
     fxRealtime: '实时汇率计算', onlyYen: '仅计 ¥',
     trafficDialog: '今日流量与峰值', samplingNote: '按 1 分钟采样',
     all: '全部', ungrouped: '未分组', trafficStats: '今日流量统计',
-    mySites: '我的站点', openTrafficStats: '打开今日流量统计页',
+    mySites: '我的站点', openTrafficStats: '流量统计',
     node: '节点', close: '关闭',
   },
   en: {
@@ -148,7 +148,7 @@ const I18N = {
     fxRealtime: 'Live FX rates', onlyYen: '¥ only',
     trafficDialog: "Today's traffic & peak", samplingNote: 'Sampled every 1 min',
     all: 'All', ungrouped: 'Ungrouped', trafficStats: "Today's traffic stats",
-    mySites: 'My sites', openTrafficStats: 'Open today traffic stats',
+    mySites: 'My sites', openTrafficStats: 'Traffic stats',
     node: 'Node', close: 'Close',
   },
 };
@@ -835,7 +835,7 @@ function summaryHTML(list) {
   return '<div class="metric-grid">'
     + metricHTML(t('onlineNodes'), on.length + ' / ' + all.length, '', all.length ? clamp(on.length / all.length * 100, 0, 100) : undefined)
     + metricHTML(t('liveBandwidth'), fmtSpeed(inSum + outSum), '↑ ' + fmtSpeed(outSum) + ' · ↓ ' + fmtSpeed(inSum) + ' · ' + loadWord(all), undefined)
-    + metricHTML(t('totalTraffic'), fmtBytes(mDown + mUp), '↑ ' + fmtBytes(mUp) + ' · ↓ ' + fmtBytes(mDown) + ' · ' + t('tierStandard') + ' · <a href="#/traffic">' + t('openTrafficStats') + '</a>', undefined)
+    + metricHTML(t('totalTraffic'), fmtBytes(mDown + mUp), '↑ ' + fmtBytes(mUp) + ' · ↓ ' + fmtBytes(mDown) + ' · ' + t('tierStandard') + ' · <a href="#/traffic" style="white-space:nowrap">' + t('openTrafficStats') + '</a>', undefined)
     + metricHTML(t('assets'), '¥ ' + price.total.toFixed(2), (price.hasOther ? t('onlyYen') + ' · ' : '') + t('fxRealtime') + ' · ' + t('tierEntry'), undefined)
     + '</div>';
 }
@@ -966,9 +966,12 @@ async function openTrafficDialog(id) {
   } else {
     html += infoRowHTML(t('todayTraffic'), '—');
   }
+  /* Split down/up onto two lines: the modal is only 380px wide and the
+     combined single line overflows (.info-value is nowrap + ellipsis),
+     truncating the up-peak time to e.g. "(03:…". */
   const peakTxt = (peak.in || peak.out)
     ? '↓ ' + (peak.in ? fmtSpeed(peak.in.v) + '（' + fmtClock(peak.in.t) + '）' : '—')
-      + ' · ↑ ' + (peak.out ? fmtSpeed(peak.out.v) + '（' + fmtClock(peak.out.t) + '）' : '—')
+      + '<br>↑ ' + (peak.out ? fmtSpeed(peak.out.v) + '（' + fmtClock(peak.out.t) + '）' : '—')
     : '—';
   html += infoRowHTML(t('peakSpeed'), peakTxt);
   html += '<p class="info-note" style="margin-top:10px">' + t('samplingNote') + '</p>';
