@@ -27,10 +27,12 @@ function flagEmoji(code) {
 function flagHTML(code) {
   const c = String(code || '').trim().toUpperCase();
   if (!/^[A-Z]{2}$/.test(c)) return '';
-  /* flag-icons via jsDelivr (versioned): flagcdn.com does not load in some
-     browsers (0 images decoded in the cloud browser), while jsDelivr is the
-     same CDN the theme statics already use. */
-  return '<img class="flag-img" src="https://cdn.jsdelivr.net/npm/flag-icons@7.3.2/flags/4x3/' + c.toLowerCase() + '.svg" alt="' + c + '" loading="lazy" onerror="this.style.display=\'none\'">';
+  /* flag-icons via raw.githubusercontent.com: the Worker's CSP img-src only
+     allows 'self', challenges.cloudflare.com, raw.githubusercontent.com and
+     data: — flagcdn.com and cdn.jsdelivr.net are BLOCKED by CSP (the img is
+     generated but never loads, then onerror hides it). raw.githubusercontent
+     is explicitly allowed, and serves the same flag-icons SVGs. */
+  return '<img class="flag-img" src="https://raw.githubusercontent.com/lipis/flag-icons/main/flags/4x3/' + c.toLowerCase() + '.svg" alt="' + c + '" loading="lazy" onerror="this.style.display=\'none\'">';
 }
 
 function fmtBytes(v) {
@@ -283,7 +285,11 @@ async function apiFetch(path, opts) {
   let data = null;
   try { data = await res.json(); } catch (_) { data = null; }
   if (!res.ok) {
-    if (handleAuthError(res.status)) {
+    /* skipAuthRedirect: some public fetches (history) 401 by design for
+       visitors (the API only serves <= 24h without login); those callers
+       handle the failure themselves instead of bouncing the whole page
+       to /admin. */
+    if (!opts.skipAuthRedirect && handleAuthError(res.status)) {
       const err = new Error('Unauthorized');
       err.status = res.status;
       throw err;
@@ -313,7 +319,10 @@ function getServers(force) {
 }
 function getServer(id) { return apiFetch('/api/server?id=' + encodeURIComponent(id)); }
 function getHistory(id, hours) {
-  return apiFetch('/api/history/all?id=' + encodeURIComponent(id) + '&hours=' + hours)
+  /* History fetches must not bounce the whole page to /admin on a 401:
+     the public API only serves <= 24h without login, so a 7d fetch by a
+     visitor 401s — changeRange handles that gracefully instead. */
+  return apiFetch('/api/history/all?id=' + encodeURIComponent(id) + '&hours=' + hours, { skipAuthRedirect: true })
     .then((d) => {
       if (Array.isArray(d)) return d;
       if (d && Array.isArray(d.data)) return d.data;
@@ -338,6 +347,7 @@ let currentRoute = { name: 'home', id: null };
 let currentServer = null;      /* detail page server object */
 let currentHistory = [];       /* detail page history rows (sorted by timestamp asc) */
 let todayHistory = null;       /* 24h history rows, used for 今日流量/峰值速度; null when the range already covers >= 24h (then todayHistory === currentHistory) */
+let rangeError = null;         /* transient note under the range buttons after a failed range switch (e.g. 7d needs login) */
 let currentHours = 1; /* default range: 实时 (1h) */
 let detailNotFound = false;
 
@@ -728,12 +738,15 @@ async function loadHome() {
 /* time ranges: 实时 (1h, default), 4h, 1d, 7d, 30d.
    30d pulls up to ~43200 history rows (1/min); drawDetailCharts downsamples
    before drawing so no line exceeds ~600 points. */
+/* Time ranges for the detail charts. 30d is NOT listed: the Worker rejects
+   hours=720 as an invalid parameter (400) for everyone. 7d (168h) is valid
+   but needs an admin login — a visitor's 7d fetch 401s, and changeRange
+   handles that by reverting + showing a note instead of redirecting. */
 const RANGES = [
   { label: '实时', en: 'Live', hours: 1 },
   { label: '4小时', en: '4h', hours: 4 },
   { label: '1天', en: '24h', hours: 24 },
   { label: '7天', en: '7d', hours: 168 },
-  { label: '30天', en: '30d', hours: 720 },
 ];
 function rangeLabel(r) { return lang === 'en' ? r.en : r.label; }
 
@@ -750,6 +763,7 @@ async function loadDetail(id, isRestore) {
   const token = id;
   currentRoute = { name: 'detail', id: token };
   detailNotFound = false;
+  rangeError = null;
   if (!isRestore) {
     $('#view').innerHTML = '<div class="loading">' + t('loading') + '</div>';
   }
@@ -796,7 +810,9 @@ async function loadDetail(id, isRestore) {
 
 async function changeRange(hours) {
   if (hours === currentHours || !currentRoute.id) return;
+  const prevHours = currentHours;
   currentHours = hours;
+  rangeError = null;
   try {
     const needToday = hours < 24;
     const [hist, hist24] = await Promise.all([
@@ -809,7 +825,17 @@ async function changeRange(hours) {
       ? ((hist24 || []).slice().sort((a, b) => (Number(a.timestamp) || 0) - (Number(b.timestamp) || 0)))
       : currentHistory;
     renderDetailView();
-  } catch (_) { /* keep the old chart on failure */ }
+  } catch (e) {
+    /* keep the old chart; a 401 means the range needs an admin login
+       (public API serves <= 24h). Revert the button highlight and note it. */
+    currentHours = prevHours;
+    if (e && e.status === 401) {
+      rangeError = (lang === 'en')
+        ? 'Viewing this range requires an admin login'
+        : '查看该范围需要登录管理后台';
+    }
+    if (currentRoute.name === 'detail') renderDetailView();
+  }
 }
 
 function metricHTML(label, value, sub, barPct) {
@@ -868,33 +894,44 @@ function todayRows() {
   return (src || []).slice().sort((a, b) => (Number(a.timestamp) || 0) - (Number(b.timestamp) || 0));
 }
 
+/* Today's traffic, computed by integrating the per-minute speeds
+   (net_in_speed / net_out_speed, bytes/sec) over time. History rows do NOT
+   carry cumulative net_rx/net_tx (only live WS samples do, via the server
+   object), so subtracting cumulative totals can only see back to page load.
+   Integrating speeds gives the true full-day value from the 24h history.
+   Each row's speed is applied over [its timestamp, next row's timestamp]
+   (last row: until now); only the part inside today (>= local midnight)
+   counts. Returns {down, up, since}; since is the earliest covered time
+   when the history does not reach back to midnight (else null). */
 function todayTraffic() {
   const rows = todayRows();
   if (!rows.length) return null;
-  const now = new Date();
-  const midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
-  let first = null;
-  for (const r of rows) {
-    if (typeof r.net_rx === 'number' && typeof r.net_tx === 'number') { first = r; break; }
+  const nowMs = Date.now();
+  const d = new Date(nowMs);
+  const midnight = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  let down = 0, up = 0, haveData = false, earliest = null;
+  for (let i = 0; i < rows.length; i++) {
+    const r = rows[i];
+    const inSpd = (typeof r.net_in_speed === 'number') ? Math.max(0, Number(r.net_in_speed)) : null;
+    const outSpd = (typeof r.net_out_speed === 'number') ? Math.max(0, Number(r.net_out_speed)) : null;
+    if (inSpd === null && outSpd === null) continue;
+    const t0 = Number(r.timestamp) || 0;
+    const t1 = (i + 1 < rows.length) ? (Number(rows[i + 1].timestamp) || nowMs) : nowMs;
+    if (t1 <= midnight) continue; /* entirely before today */
+    const segStart = Math.max(t0, midnight);
+    const segEnd = Math.min(t1, nowMs);
+    if (segEnd <= segStart) continue;
+    const dtSec = (segEnd - segStart) / 1000;
+    down += (inSpd || 0) * dtSec;
+    up += (outSpd || 0) * dtSec;
+    haveData = true;
+    if (earliest === null || t0 < earliest) earliest = t0;
   }
-  if (!first) return null;
-  let base = null;
-  let sinceTs = null;
-  if (Number(first.timestamp) > midnight) {
-    base = first;
-    sinceTs = Number(first.timestamp);
-  } else {
-    for (const r of rows) {
-      if (Number(r.timestamp) >= midnight && typeof r.net_rx === 'number' && typeof r.net_tx === 'number') { base = r; break; }
-    }
-    if (!base) { base = first; sinceTs = Number(first.timestamp); }
-  }
-  const last = rows[rows.length - 1];
-  if (typeof last.net_rx !== 'number' || typeof last.net_tx !== 'number') return null;
+  if (!haveData) return null;
   return {
-    down: Math.max(0, Number(last.net_rx) - Number(base.net_rx)),
-    up: Math.max(0, Number(last.net_tx) - Number(base.net_tx)),
-    since: sinceTs,
+    down: Math.max(0, Math.round(down)),
+    up: Math.max(0, Math.round(up)),
+    since: (earliest !== null && earliest > midnight) ? earliest : null,
   };
 }
 
@@ -1048,6 +1085,9 @@ function renderDetailView() {
   html += '<div class="range-row">' + RANGES.map((r) =>
     '<button type="button" class="range-btn' + (r.hours === currentHours ? ' active' : '') + '" data-hours="' + r.hours + '">' + rangeLabel(r) + '</button>'
   ).join('') + '</div>';
+  if (rangeError) {
+    html += '<div class="info-note" style="margin: 2px 2px 0;">' + esc(rangeError) + '</div>';
+  }
 
   /* view switch: 负载 / Ping (below the time-range row, above the charts) */
   html += '<div class="range-row">'
