@@ -794,7 +794,7 @@ function serverRowHTML(s) {
     + (s.load_avg ? '<div class="mini-sub num">' + esc(s.load_avg) + '</div>' : '') + '</div>'
     + '<div class="mini mini-net"><div class="srv-traffic">'
     + '<div><div class="cell-label">' + t('rateNow') + '</div><div class="cell-value num"><span class="down">↓ ' + fmtSpeed(s.net_in_speed) + '</span><br><span class="up">↑ ' + fmtSpeed(s.net_out_speed) + '</span></div></div>'
-    + '<div><div class="cell-label">' + t('totalTraffic') + '</div><div class="cell-value num">↓ ' + fmtBytes(monthlyDown) + ' · ↑ ' + fmtBytes(monthlyUp) + '</div></div>'
+    + '<div><div class="cell-label">' + t('totalTraffic') + '</div><div class="cell-value num">↓ ' + fmtBytes(monthlyDown) + '<br>↑ ' + fmtBytes(monthlyUp) + '</div></div>'
     + expCell
     + '</div></div>'
     + '</div>'
