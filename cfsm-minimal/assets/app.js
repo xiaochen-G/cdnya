@@ -27,7 +27,10 @@ function flagEmoji(code) {
 function flagHTML(code) {
   const c = String(code || '').trim().toUpperCase();
   if (!/^[A-Z]{2}$/.test(c)) return '';
-  return '<img class="flag-img" src="https://flagcdn.com/w40/' + c.toLowerCase() + '.png" alt="' + c + '" loading="lazy" onerror="this.style.display=\'none\'">';
+  /* flag-icons via jsDelivr (versioned): flagcdn.com does not load in some
+     browsers (0 images decoded in the cloud browser), while jsDelivr is the
+     same CDN the theme statics already use. */
+  return '<img class="flag-img" src="https://cdn.jsdelivr.net/npm/flag-icons@7.3.2/flags/4x3/' + c.toLowerCase() + '.svg" alt="' + c + '" loading="lazy" onerror="this.style.display=\'none\'">';
 }
 
 function fmtBytes(v) {
@@ -334,6 +337,7 @@ let sysConfig = null;
 let currentRoute = { name: 'home', id: null };
 let currentServer = null;      /* detail page server object */
 let currentHistory = [];       /* detail page history rows (sorted by timestamp asc) */
+let todayHistory = null;       /* 24h history rows, used for 今日流量/峰值速度; null when the range already covers >= 24h (then todayHistory === currentHistory) */
 let currentHours = 1; /* default range: 实时 (1h) */
 let detailNotFound = false;
 
@@ -584,6 +588,14 @@ function appendLiveSample(patch, ts) {
      The old fixed 900 cap would truncate a 30d history to its last 15h. */
   const maxRows = Math.max(900, Math.ceil(currentHours * 60) + 60);
   if (currentHistory.length > maxRows) currentHistory.splice(0, currentHistory.length - maxRows);
+  /* keep the 24h today-traffic history fresh too (it is a separate array
+     only when the range is < 24h; otherwise it IS currentHistory). */
+  if (todayHistory && todayHistory !== currentHistory) {
+    todayHistory.push(row);
+    const dayCutoff = Date.now() - 24 * 3600 * 1000;
+    while (todayHistory.length > 2 && todayHistory[0].timestamp < dayCutoff) todayHistory.shift();
+    if (todayHistory.length > 1500) todayHistory.splice(0, todayHistory.length - 1500);
+  }
 }
 
 /* ---------------- router ---------------- */
@@ -742,11 +754,21 @@ async function loadDetail(id, isRestore) {
     $('#view').innerHTML = '<div class="loading">' + t('loading') + '</div>';
   }
   try {
-    const [srv, hist] = await Promise.all([getServer(token), getHistory(token, currentHours)]);
+    /* When the range is < 24h, also fetch a 24h history so 今日流量/峰值速度
+       cover the full day (the range history alone only spans e.g. 1h). */
+    const needToday = currentHours < 24;
+    const [srv, hist, hist24] = await Promise.all([
+      getServer(token),
+      getHistory(token, currentHours),
+      needToday ? getHistory(token, 24) : Promise.resolve(null),
+    ]);
     if (currentRoute.name !== 'detail' || currentRoute.id !== token) return; /* user navigated away */
     currentServer = srv || {};
     upsertServer(currentServer);
     currentHistory = (hist || []).slice().sort((a, b) => (Number(a.timestamp) || 0) - (Number(b.timestamp) || 0));
+    todayHistory = needToday
+      ? ((hist24 || []).slice().sort((a, b) => (Number(a.timestamp) || 0) - (Number(b.timestamp) || 0)))
+      : currentHistory;
     renderDetailView();
     connectWS('detail');
     /* populate the server switcher with all servers (non-blocking);
@@ -776,9 +798,16 @@ async function changeRange(hours) {
   if (hours === currentHours || !currentRoute.id) return;
   currentHours = hours;
   try {
-    const hist = await getHistory(currentRoute.id, hours);
+    const needToday = hours < 24;
+    const [hist, hist24] = await Promise.all([
+      getHistory(currentRoute.id, hours),
+      needToday ? getHistory(currentRoute.id, 24) : Promise.resolve(null),
+    ]);
     if (currentRoute.name !== 'detail') return;
     currentHistory = (hist || []).slice().sort((a, b) => (Number(a.timestamp) || 0) - (Number(b.timestamp) || 0));
+    todayHistory = needToday
+      ? ((hist24 || []).slice().sort((a, b) => (Number(a.timestamp) || 0) - (Number(b.timestamp) || 0)))
+      : currentHistory;
     renderDetailView();
   } catch (_) { /* keep the old chart on failure */ }
 }
@@ -830,8 +859,17 @@ function infoRowHTML(label, value) {
    Baseline = first row at/after local-midnight. If history does not reach
    back to midnight (earliest row is after 00:00), use the earliest row as
    the baseline and note "since HH:MM" (the figure only covers from then). */
+/* Rows for the "today" metrics (今日流量 / 峰值速度): prefer the 24h
+   history (covers back to midnight) so the values are the full day's,
+   not just the current range's (e.g. 实时 = 1h). Falls back to the range
+   history when the range already covers >= 24h or the 24h fetch failed. */
+function todayRows() {
+  const src = (todayHistory && todayHistory.length) ? todayHistory : currentHistory;
+  return (src || []).slice().sort((a, b) => (Number(a.timestamp) || 0) - (Number(b.timestamp) || 0));
+}
+
 function todayTraffic() {
-  const rows = (currentHistory || []).slice().sort((a, b) => (Number(a.timestamp) || 0) - (Number(b.timestamp) || 0));
+  const rows = todayRows();
   if (!rows.length) return null;
   const now = new Date();
   const midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
@@ -860,9 +898,10 @@ function todayTraffic() {
   };
 }
 
-/* Peak in/out speed within the current history range, with the time it occurred. */
+/* Peak in/out speed for TODAY (same 24h source as todayTraffic, matching
+   Komari's network card), with the time it occurred. */
 function peakSpeed() {
-  const rows = currentHistory || [];
+  const rows = todayRows();
   let inPeak = null, outPeak = null;
   for (const r of rows) {
     if (typeof r.net_in_speed === 'number') {
@@ -1147,10 +1186,12 @@ function drawLineChart(canvas, series, opts) {
     ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(w - padR, y); ctx.stroke();
     ctx.fillText(opts.formatY ? opts.formatY(v) : v.toFixed(0), padL - 6, y + 4);
   }
-  /* x labels */
-  ctx.textAlign = 'center';
+  /* x labels: first left-aligned, last right-aligned, so the end labels
+     are not clipped by the canvas edge (was center-aligned for all,
+     cutting the rightmost label to e.g. "04:4"). */
   for (let i = 0; i <= 3; i++) {
     const tt = tMin + (tMax - tMin) * (i / 3);
+    ctx.textAlign = i === 0 ? 'left' : i === 3 ? 'right' : 'center';
     ctx.fillText(fmtClock(tt), X(tt), h - 6);
   }
   /* lines */
