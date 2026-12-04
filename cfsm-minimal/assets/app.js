@@ -107,7 +107,7 @@ const I18N = {
     gpu: '显卡', os: '系统', arch: '架构', kernel: '内核', region: '地区',
     cpuCores: '核心', traffic: '流量', totalTraffic: '累计流量',
     inSpeed: '入站', outSpeed: '出站', readSpeed: '读', writeSpeed: '写',
-    diskIo: '磁盘 IO', tcpConn: 'TCP 连接', udpConn: 'UDP 连接',
+    diskIo: '磁盘 IO', tcpConn: 'TCP 连接', udpConn: 'UDP 连接', latency: '延迟',
     agentVersion: '探针版本', bootTime: '启动时间', lastUpdate: '上次上报',
     sysInfo: '系统信息', netStats: '流量统计', todayTraffic: '今日流量',
     peakSpeed: '峰值速度', switchServer: '切换服务器', connections: '连接数',
@@ -137,7 +137,7 @@ const I18N = {
     gpu: 'GPU', os: 'OS', arch: 'Arch', kernel: 'Kernel', region: 'Region',
     cpuCores: 'Cores', traffic: 'Traffic', totalTraffic: 'Total traffic',
     inSpeed: 'In', outSpeed: 'Out', readSpeed: 'Read', writeSpeed: 'Write',
-    diskIo: 'Disk IO', tcpConn: 'TCP conn', udpConn: 'UDP conn',
+    diskIo: 'Disk IO', tcpConn: 'TCP conn', udpConn: 'UDP conn', latency: 'Latency',
     agentVersion: 'Agent version', bootTime: 'Boot time', lastUpdate: 'Last update',
     sysInfo: 'System info', netStats: 'Traffic stats', todayTraffic: "Today's traffic",
     peakSpeed: 'Peak speed', switchServer: 'Switch server', connections: 'Connections',
@@ -1513,7 +1513,12 @@ function renderDetailView() {
   const extras = [];
   if (hasDiskIo(s)) {
     const d = s.disk;
-    extras.push('<div class="metric"><div class="m-label">' + t('diskIo') + '</div><div class="m-value num">' + fmtSpeed(d.read_bps) + ' / ' + fmtSpeed(d.write_bps) + '</div><div class="m-sub">' + t('readSpeed') + ' ' + fmtSpeed(d.read_bps) + ' · ' + t('writeSpeed') + ' ' + fmtSpeed(d.write_bps) + ' · util ' + (Number(d.util) || 0).toFixed(1) + '%</div></div>');
+    /* Disk IO (v10.4, Dario: 旧版看着变扭): headline now labeled 读/写
+       instead of a bare "0 B/s / 6.44 KB/s", and the sub-line no longer
+       repeats the same two speeds — it shows IOPS + latency + util.
+       Headline at 15px so the labeled speeds fit a narrow mobile card. */
+    const iops = Math.round((Number(d.read_iops) || 0) + (Number(d.write_iops) || 0));
+    extras.push('<div class="metric"><div class="m-label">' + t('diskIo') + '</div><div class="m-value num" style="font-size:15px">' + t('readSpeed') + ' ' + fmtSpeed(d.read_bps) + ' · ' + t('writeSpeed') + ' ' + fmtSpeed(d.write_bps) + '</div><div class="m-sub">IOPS ' + iops + ' · ' + t('latency') + ' ' + (Number(d.await_ms) || 0).toFixed(1) + ' ms · util ' + (Number(d.util) || 0).toFixed(1) + '%</div></div>');
   }
   if (gpus.length) {
     gpus.forEach((g) => extras.push('<div class="metric"><div class="m-label">' + t('gpu') + '</div><div class="m-value num" style="font-size:15px">' + esc(g.name || ('GPU ' + g.id)) + '</div><div class="m-sub">' + (g.info != null ? Number(g.info).toFixed(1) + '%' : '') + '</div></div>'));
