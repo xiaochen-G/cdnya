@@ -1,0 +1,985 @@
+'use strict';
+/* CF-Server-Monitor minimal third-party theme.
+ * Vanilla JS, hash routing, no build step, no external dependencies.
+ * Only these endpoints are ever used:
+ *   GET  /api/config, /api/servers, /api/server, /api/history/all
+ *   WS   /api/ws
+ *   POST /api/theme_options
+ * No setInterval REST polling anywhere. All live updates come from WS batchUpdate.
+ */
+
+/* ---------------- utils ---------------- */
+const $ = (sel, el) => (el || document).querySelector(sel);
+const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({
+  '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+}[c]));
+const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+
+function fmtBytes(v) {
+  v = Number(v) || 0;
+  if (v < 1024) return v + ' B';
+  const u = ['KB', 'MB', 'GB', 'TB', 'PB'];
+  let i = -1;
+  do { v /= 1024; i++; } while (v >= 1024 && i < u.length - 1);
+  return v.toFixed(v >= 100 ? 0 : v >= 10 ? 1 : 2) + ' ' + u[i];
+}
+function fmtSpeed(v) { return fmtBytes(v) + '/s'; }
+function fmtMB(mb) {
+  const v = Number(mb) || 0;
+  if (v >= 1024) return (v / 1024).toFixed(v >= 10240 ? 0 : 2) + ' GB';
+  return v.toFixed(0) + ' MB';
+}
+function fmtPct(used, total) {
+  const t = Number(total) || 0;
+  if (!t) return '—';
+  return ((Number(used) || 0) / t * 100).toFixed(1) + '%';
+}
+function fmtUptime(bootTime) {
+  const b = Number(bootTime);
+  if (!b) return '—';
+  let s = Math.max(0, Math.floor((Date.now() - b) / 1000));
+  const d = Math.floor(s / 86400); s -= d * 86400;
+  const h = Math.floor(s / 3600); s -= h * 3600;
+  const m = Math.floor(s / 60);
+  if (d > 0) return d + 'd ' + h + 'h';
+  if (h > 0) return h + 'h ' + m + 'm';
+  return m + 'm';
+}
+function fmtClock(ts) {
+  const d = new Date(Number(ts) || 0);
+  const p = (n) => String(n).padStart(2, '0');
+  return p(d.getHours()) + ':' + p(d.getMinutes());
+}
+function fmtDateTime(ts) {
+  const d = new Date(Number(ts) || 0);
+  const p = (n) => String(n).padStart(2, '0');
+  return (d.getMonth() + 1) + '/' + d.getDate() + ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
+}
+function isOnline(s) {
+  if (!s) return false;
+  if (typeof s.is_online === 'boolean') return s.is_online;
+  const lu = Number(s.last_updated) || 0;
+  if (!lu) return false;
+  return (Date.now() - lu) < 5 * 60 * 1000;
+}
+/* ping/loss tri-state: false = not configured (hide), null = timeout, 0 = valid */
+function latVal(v) {
+  if (v === false || v === undefined) return { show: false };
+  if (v === null) return { show: true, timeout: true };
+  return { show: true, timeout: false, value: Number(v) };
+}
+
+/* ---------------- i18n ---------------- */
+const I18N = {
+  zh: {
+    search: '搜索服务器…', admin: '管理', online: '在线', offline: '离线',
+    total: '台', servers: '服务器', cpu: 'CPU', memory: '内存', swap: '交换分区',
+    disk: '磁盘', network: '网络', load: '负载', processes: '进程数',
+    uptime: '在线时长', down: '下行', up: '上行', back: '← 返回列表',
+    noServers: '暂无服务器', noServersDesc: '还没有接入任何服务器，去管理后台添加一台吧。',
+    notFound: '服务器不存在', notFoundDesc: '该服务器可能已被删除或链接有误。',
+    loading: '加载中…', loadFailed: '加载失败', retry: '重试',
+    wsOn: '实时连接正常', wsOff: '实时连接已断开', wsConnecting: '正在连接…',
+    wsPaused: '实时连接已暂停', wsTimeoutTitle: '实时连接已暂停',
+    wsTimeoutDesc: '已达到后台设置的实时连接时长上限。是否继续保持实时更新？',
+    resume: '继续连接', stop: '不再连接',
+    history: '历史曲线', latency: '延迟 / 丢包', timeout: '超时',
+    gpu: '显卡', os: '系统', arch: '架构', kernel: '内核', region: '地区',
+    cpuCores: '核心', traffic: '流量', totalTraffic: '累计流量',
+    inSpeed: '入站', outSpeed: '出站', readSpeed: '读', writeSpeed: '写',
+    diskIo: '磁盘 IO', tcpConn: 'TCP 连接', udpConn: 'UDP 连接',
+    agentVersion: '探针版本', bootTime: '启动时间', lastUpdate: '上次上报',
+  },
+  en: {
+    search: 'Search servers…', admin: 'Admin', online: 'Online', offline: 'Offline',
+    total: '', servers: 'servers', cpu: 'CPU', memory: 'Memory', swap: 'Swap',
+    disk: 'Disk', network: 'Network', load: 'Load', processes: 'Processes',
+    uptime: 'Uptime', down: 'Down', up: 'Up', back: '← Back to list',
+    noServers: 'No servers yet', noServersDesc: 'No server has been added. Add one in the admin panel.',
+    notFound: 'Server not found', notFoundDesc: 'It may have been deleted or the link is wrong.',
+    loading: 'Loading…', loadFailed: 'Failed to load', retry: 'Retry',
+    wsOn: 'Live connection OK', wsOff: 'Live connection lost', wsConnecting: 'Connecting…',
+    wsPaused: 'Live connection paused', wsTimeoutTitle: 'Live connection paused',
+    wsTimeoutDesc: 'The admin-configured live connection time limit was reached. Keep the live updates on?',
+    resume: 'Resume', stop: 'Stop',
+    history: 'History', latency: 'Latency / Loss', timeout: 'Timeout',
+    gpu: 'GPU', os: 'OS', arch: 'Arch', kernel: 'Kernel', region: 'Region',
+    cpuCores: 'Cores', traffic: 'Traffic', totalTraffic: 'Total traffic',
+    inSpeed: 'In', outSpeed: 'Out', readSpeed: 'Read', writeSpeed: 'Write',
+    diskIo: 'Disk IO', tcpConn: 'TCP conn', udpConn: 'UDP conn',
+    agentVersion: 'Agent version', bootTime: 'Boot time', lastUpdate: 'Last update',
+  },
+};
+let lang = 'zh';
+function t(key) { return (I18N[lang] && I18N[lang][key]) || I18N.zh[key] || key; }
+function resolveLang(cfg) {
+  const dl = (cfg && cfg.default_language) || 'auto';
+  if (dl === 'zh' || dl === 'en') return dl;
+  return (navigator.language || 'en').toLowerCase().startsWith('zh') ? 'zh' : 'en';
+}
+
+/* ---------------- apiBase ---------------- */
+function stripSlash(s) { return String(s || '').replace(/\/+$/, ''); }
+function resolveApiBase() {
+  const meta = document.querySelector('meta[name="apiBase"]');
+  if (meta && meta.content) {
+    const first = meta.content.split(',').map((s) => s.trim()).filter(Boolean)[0];
+    if (first) return stripSlash(first);
+  }
+  return stripSlash(window.location.origin);
+}
+const API_BASE = resolveApiBase();
+function wsBaseOf(origin) {
+  try {
+    const u = new URL(origin);
+    return (u.protocol === 'https:' ? 'wss:' : 'ws:') + '//' + u.host;
+  } catch (_) {
+    return (window.location.protocol === 'https:' ? 'wss:' : 'ws:') + '//' + window.location.host;
+  }
+}
+const WS_BASE = wsBaseOf(API_BASE);
+const ADMIN_URL = API_BASE + '/admin#/admin';
+const IS_SAME_ORIGIN = (() => {
+  try { return new URL(API_BASE).origin === window.location.origin; } catch (_) { return true; }
+})();
+
+/* ---------------- site config (fetched exactly once per page lifecycle) ---------------- */
+let siteConfig = null;
+let configPromise = null;
+function getConfig() {
+  if (siteConfig) return Promise.resolve(siteConfig);
+  if (configPromise) return configPromise;
+  configPromise = apiFetch('/api/config')
+    .then((cfg) => {
+      siteConfig = cfg || {};
+      lang = resolveLang(siteConfig);
+      applySiteConfigToChrome();
+      return siteConfig;
+    })
+    .catch((err) => { configPromise = null; throw err; });
+  return configPromise;
+}
+function applySiteConfigToChrome() {
+  const title = siteConfig.site_title || 'Server Monitor';
+  document.title = title;
+  const brand = $('#brand');
+  if (brand) brand.textContent = title;
+  $('#adminLink').href = ADMIN_URL;
+  $('#searchInput').placeholder = t('search');
+  const pb = $('#poweredBy');
+  if (pb && siteConfig.version) pb.title = 'v' + siteConfig.version;
+}
+
+/* ---------------- http ---------------- */
+const TURNSTILE_VERIFIED_KEY = 'cfsm_turnstile_verified';
+let turnstileToken = null;
+let turnstileLoadPromise = null;
+
+function authHeaders(extra) {
+  const h = { 'Content-Type': 'application/json' };
+  const jwt = localStorage.getItem('jwt_token');
+  if (jwt) h['Authorization'] = 'Bearer ' + jwt;
+  const verified = localStorage.getItem(TURNSTILE_VERIFIED_KEY);
+  if (verified) h['X-Turnstile-Verified'] = verified;
+  else if (turnstileToken) h['X-Turnstile-Token'] = turnstileToken;
+  return Object.assign(h, extra || {});
+}
+
+/* Turnstile is off on this site; this only runs when /api/config says it is on. */
+function ensureTurnstile() {
+  if (!siteConfig || siteConfig.turnstile_enabled !== true) return Promise.resolve(true);
+  if (!siteConfig.turnstile_site_key) return Promise.resolve(true);
+  if (localStorage.getItem(TURNSTILE_VERIFIED_KEY)) return Promise.resolve(true);
+  if (turnstileToken) return Promise.resolve(true);
+  return new Promise((resolve) => {
+    const box = $('#turnstileBox');
+    box.hidden = false;
+    box.textContent = 'Verifying…';
+    const done = (token) => {
+      if (token) { turnstileToken = token; box.hidden = true; }
+      resolve(!!token);
+    };
+    const render = () => {
+      try {
+        window.turnstile.render(box, {
+          sitekey: siteConfig.turnstile_site_key,
+          callback: done,
+          'error-callback': () => done(null),
+          'expired-callback': () => { turnstileToken = null; done(null); },
+        });
+      } catch (_) { done(null); }
+    };
+    if (window.turnstile) { render(); return; }
+    /* a load may already be in flight: wait on the same promise, no polling */
+    if (turnstileLoadPromise) {
+      turnstileLoadPromise.then((ok) => { if (ok && window.turnstile) render(); else done(null); });
+      return;
+    }
+    const s = document.createElement('script');
+    s.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js';
+    s.async = true; s.defer = true;
+    turnstileLoadPromise = new Promise((res) => {
+      s.onload = () => res(true);
+      s.onerror = () => res(false);
+    });
+    turnstileLoadPromise.then((ok) => { if (ok && window.turnstile) render(); else done(null); });
+    document.head.appendChild(s);
+  });
+}
+
+function handleAuthError(status) {
+  if (status === 401) {
+    localStorage.removeItem('jwt_token');
+    window.location.href = ADMIN_URL;
+    return true;
+  }
+  if (status === 403) {
+    localStorage.removeItem(TURNSTILE_VERIFIED_KEY);
+    turnstileToken = null;
+    return false;
+  }
+  return false;
+}
+
+async function apiFetch(path, opts) {
+  opts = opts || {};
+  await ensureTurnstile();
+  let res;
+  try {
+    res = await fetch(API_BASE + path, {
+      method: opts.method || 'GET',
+      headers: authHeaders(opts.headers),
+      body: opts.body ? JSON.stringify(opts.body) : undefined,
+    });
+  } catch (e) {
+    const err = new Error(e && e.message ? e.message : 'Network error');
+    err.status = 0;
+    throw err;
+  }
+  let data = null;
+  try { data = await res.json(); } catch (_) { data = null; }
+  if (!res.ok) {
+    if (handleAuthError(res.status)) {
+      const err = new Error('Unauthorized');
+      err.status = res.status;
+      throw err;
+    }
+    const err = new Error((data && (data.error || data.message)) || ('HTTP ' + res.status));
+    err.status = res.status;
+    err.code = data && data.code;
+    throw err;
+  }
+  /* cache a fresh Turnstile verified credential when the server returns one */
+  if (data && typeof data === 'object' && data.turnstile_verified) {
+    localStorage.setItem(TURNSTILE_VERIFIED_KEY, data.turnstile_verified);
+  }
+  return data;
+}
+
+/* ---------------- public API wrappers ---------------- */
+let serversCache = null;   /* GET /api/servers: home first entry only (plus one补 fetch on visibility restore) */
+let serversPromise = null;
+function getServers(force) {
+  if (serversCache && !force) return Promise.resolve(serversCache);
+  if (serversPromise && !force) return serversPromise;
+  serversPromise = apiFetch('/api/servers')
+    .then((d) => { serversCache = d || {}; serversPromise = null; return serversCache; })
+    .catch((e) => { serversPromise = null; throw e; });
+  return serversPromise;
+}
+function getServer(id) { return apiFetch('/api/server?id=' + encodeURIComponent(id)); }
+function getHistory(id, hours) {
+  return apiFetch('/api/history/all?id=' + encodeURIComponent(id) + '&hours=' + hours)
+    .then((d) => {
+      if (Array.isArray(d)) return d;
+      if (d && Array.isArray(d.data)) return d.data;
+      return [];
+    });
+}
+function saveThemeOptions(patch) {
+  const jwt = localStorage.getItem('jwt_token');
+  if (!jwt) return Promise.resolve(false); /* anonymous visitors keep theme choice in localStorage only */
+  const current = (siteConfig && siteConfig.theme_options) || {};
+  return apiFetch('/api/theme_options', { method: 'POST', body: { theme_options: Object.assign({}, current, patch) } })
+    .then(() => true)
+    .catch(() => false);
+}
+
+/* ---------------- live state ---------------- */
+/* serversById: id -> merged server object (REST snapshot + WS incremental merge) */
+const serversById = new Map();
+let stats = null;
+let sysConfig = null;
+let currentRoute = { name: 'home', id: null };
+let currentServer = null;      /* detail page server object */
+let currentHistory = [];       /* detail page history rows (sorted by timestamp asc) */
+let currentHours = 0.167;
+let detailNotFound = false;
+
+function upsertServer(patch) {
+  if (!patch || !patch.id) return;
+  const prev = serversById.get(patch.id) || {};
+  serversById.set(patch.id, Object.assign({}, prev, patch));
+}
+function syncServersFromRest(list) {
+  (list || []).forEach((s) => upsertServer(s));
+}
+function serverList() {
+  const arr = Array.from(serversById.values());
+  const order = new Map();
+  (serversCache && serversCache.servers || []).forEach((s, i) => order.set(s.id, i));
+  arr.sort((a, b) => {
+    const oa = order.has(a.id) ? order.get(a.id) : 1e9;
+    const ob = order.has(b.id) ? order.get(b.id) : 1e9;
+    if (oa !== ob) return oa - ob;
+    return String(a.name || '').localeCompare(String(b.name || ''));
+  });
+  return arr;
+}
+
+/* ---------------- render throttle (WS bursts -> at most one render per second) ---------------- */
+let flushTimer = null;
+let flushPending = false;
+function scheduleFlush() {
+  flushPending = true;
+  if (flushTimer) return;
+  flushTimer = setTimeout(() => {
+    flushTimer = null;
+    if (!flushPending) return;
+    flushPending = false;
+    renderLive();
+  }, 1000);
+}
+function flushNow() {
+  if (flushTimer) { clearTimeout(flushTimer); flushTimer = null; }
+  flushPending = false;
+  renderLive();
+}
+
+/* ---------------- WebSocket ---------------- */
+let ws = null;
+let wsMode = null;              /* 'home' | 'detail' */
+let wsConnected = false;
+let wsRetryCount = 0;
+let wsRetryTimer = null;
+const WS_MAX_RETRY = 10;
+const WS_MAX_DELAY = 30000;
+let wsStartedAt = 0;
+let wsTimeoutTimer = null;
+let wsTimeoutAsked = false;
+let wsStoppedByUser = false;
+
+function setWsStatus(state) {
+  const dot = $('#wsDot');
+  const txt = $('#wsText');
+  if (!dot || !txt) return;
+  dot.className = 'ws-dot ' + (state === 'on' ? 'on' : state === 'off' ? 'off' : 'idle');
+  txt.textContent = state === 'on' ? t('wsOn') : state === 'off' ? t('wsOff') : t('wsConnecting');
+  dot.title = txt.textContent;
+}
+
+function wsUrl(subscribe) {
+  const u = new URL(WS_BASE + '/api/ws');
+  u.searchParams.set('subscribe', subscribe);
+  if (!IS_SAME_ORIGIN) {
+    const jwt = localStorage.getItem('jwt_token');
+    if (jwt) u.searchParams.set('token', jwt);
+  }
+  return u.toString();
+}
+
+function connectWS(mode, ids) {
+  closeWS(true);
+  wsMode = mode;
+  wsStoppedByUser = false;
+  wsRetryCount = 0;
+  openWS(ids);
+}
+
+function openWS(ids) {
+  const subscribe = wsMode === 'detail' ? (currentRoute.id || '') : 'all';
+  if (wsMode === 'detail' && !subscribe) return;
+  setWsStatus('connecting');
+  let socket;
+  try {
+    socket = new WebSocket(wsUrl(subscribe));
+  } catch (_) {
+    scheduleWsReconnect(ids);
+    return;
+  }
+  ws = socket;
+  wsStartedAt = Date.now();
+  armWsTimeout();
+
+  socket.onopen = () => {
+    wsConnected = true;
+    wsRetryCount = 0;
+    setWsStatus('on');
+    if (wsMode === 'home' && Array.isArray(ids)) {
+      try { socket.send(JSON.stringify({ type: 'subscribe', scope: 'all', ids: ids })); } catch (_) {}
+    }
+  };
+  socket.onmessage = (ev) => {
+    let msg;
+    try { msg = JSON.parse(ev.data); } catch (_) { return; }
+    if (msg.type === 'ping') {
+      try { socket.send(JSON.stringify({ type: 'pong', ts: Date.now() })); } catch (_) {}
+      return;
+    }
+    if (msg.type !== 'batchUpdate' || !Array.isArray(msg.updates)) return;
+    for (const u of msg.updates) {
+      if (!u || !u.serverId || !Array.isArray(u.samples)) continue;
+      for (const s of u.samples) {
+        const patch = (s && (s.data || s.payload || s.metrics)) || {};
+        if (!patch || typeof patch !== 'object') continue;
+        patch.id = u.serverId;
+        if (s.ts) patch.timestamp = s.ts;
+        /* incremental merge: missing fields keep their old values */
+        upsertServer(patch);
+        if (currentRoute.name === 'detail' && u.serverId === currentRoute.id) {
+          if (currentServer) Object.assign(currentServer, patch);
+          appendLiveSample(patch, s.ts);
+        }
+      }
+    }
+    scheduleFlush();
+  };
+  socket.onclose = () => {
+    wsConnected = false;
+    if (ws === socket) ws = null;
+    disarmWsTimeout();
+    if (document.hidden || wsStoppedByUser || wsTimeoutAsked) { setWsStatus('off'); return; }
+    setWsStatus('off');
+    scheduleWsReconnect(ids);
+  };
+  socket.onerror = () => { /* onclose follows; reconnect is handled there */ };
+}
+
+function scheduleWsReconnect(ids) {
+  if (wsRetryTimer || wsStoppedByUser || wsTimeoutAsked || document.hidden) return;
+  if (wsRetryCount >= WS_MAX_RETRY) return; /* give up; user can reload */
+  const delay = Math.min(1000 * Math.pow(2, wsRetryCount), WS_MAX_DELAY);
+  wsRetryCount++;
+  wsRetryTimer = setTimeout(() => {
+    wsRetryTimer = null;
+    if (wsStoppedByUser || wsTimeoutAsked || document.hidden) return;
+    openWS(ids);
+  }, delay);
+}
+
+function closeWS(silent) {
+  if (wsRetryTimer) { clearTimeout(wsRetryTimer); wsRetryTimer = null; }
+  disarmWsTimeout();
+  if (ws) {
+    try { ws.close(); } catch (_) {}
+    ws = null;
+  }
+  wsConnected = false;
+  if (!silent) setWsStatus('off');
+}
+
+/* frontend_ws_timeout_minutes: 0 = unlimited; positive = disconnect at limit and ask the user */
+function armWsTimeout() {
+  disarmWsTimeout();
+  const mins = siteConfig && Number(siteConfig.frontend_ws_timeout_minutes);
+  if (!mins || mins <= 0) return;
+  wsTimeoutTimer = setTimeout(() => {
+    wsTimeoutAsked = true;
+    closeWS();
+    setWsStatus('off');
+    $('#wsTimeoutModal').hidden = false;
+  }, mins * 60 * 1000);
+}
+function disarmWsTimeout() {
+  if (wsTimeoutTimer) { clearTimeout(wsTimeoutTimer); wsTimeoutTimer = null; }
+}
+
+/* ---------------- visibility: hide -> close WS; show -> one REST補 + reconnect ---------------- */
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) {
+    closeWS();
+    setWsStatus('off');
+    return;
+  }
+  refreshCurrentPage(true);
+});
+$('#wsResumeBtn').addEventListener('click', () => {
+  $('#wsTimeoutModal').hidden = true;
+  wsTimeoutAsked = false;
+  wsRetryCount = 0;
+  refreshCurrentPage(true);
+});
+$('#wsStopBtn').addEventListener('click', () => {
+  $('#wsTimeoutModal').hidden = true;
+  wsStoppedByUser = true;
+});
+
+/* one REST refetch for the current page, then reconnect WS */
+function refreshCurrentPage(isVisibilityRestore) {
+  if (currentRoute.name === 'home') {
+    getServers(true).then((d) => {
+      syncServersFromRest(d.servers || []);
+      stats = d.stats || null;
+      sysConfig = d.sysConfig || sysConfig;
+      renderTopStats();
+      renderLive();
+      if (!isVisibilityRestore || !document.hidden) {
+        connectWS('home', (d.servers || []).map((s) => s.id));
+      }
+    }).catch(() => { setWsStatus('off'); });
+  } else if (currentRoute.name === 'detail' && currentRoute.id) {
+    loadDetail(currentRoute.id, true);
+  }
+}
+
+/* keep the newest WS samples flowing into the detail chart without extra REST */
+function appendLiveSample(patch, ts) {
+  if (!currentHistory) return;
+  const row = Object.assign({}, currentServer || {}, patch);
+  row.timestamp = Number(ts) || Date.now();
+  const last = currentHistory[currentHistory.length - 1];
+  if (last && row.timestamp <= last.timestamp) return;
+  currentHistory.push(row);
+  const windowMs = currentHours * 3600 * 1000;
+  const cutoff = Date.now() - windowMs;
+  while (currentHistory.length > 2 && currentHistory[0].timestamp < cutoff) currentHistory.shift();
+  if (currentHistory.length > 900) currentHistory.splice(0, currentHistory.length - 900);
+}
+
+/* ---------------- router ---------------- */
+let searchQuery = '';
+
+function route() {
+  const hash = location.hash || '#/';
+  const m = hash.match(/^#\/server\/([^/?#]+)/);
+  closeWS(true);
+  if (m) {
+    $('#searchInput').hidden = true;
+    loadDetail(decodeURIComponent(m[1]), false);
+  } else {
+    $('#searchInput').hidden = false;
+    loadHome();
+  }
+}
+
+/* ---------------- home ---------------- */
+function renderTopStats() {
+  const el = $('#topStats');
+  if (!el) return;
+  if (!stats) { el.textContent = ''; return; }
+  const on = Number(stats.online) || 0;
+  const total = Number(stats.total) || 0;
+  el.innerHTML = lang === 'en'
+    ? '<b class="num">' + on + '</b> online / ' + total + ' total'
+    : '<b class="num">' + on + '</b> 在线 / 共 ' + total + ' 台';
+}
+
+function barClass(pct) { return pct >= 90 ? 'bad' : pct >= 75 ? 'warn' : ''; }
+
+function serverRowHTML(s) {
+  const on = isOnline(s);
+  const cpuPct = clamp(Number(s.cpu) || 0, 0, 100);
+  const memPct = (Number(s.ram_total) || 0) ? clamp((Number(s.ram_used) || 0) / Number(s.ram_total) * 100, 0, 100) : 0;
+  const diskPct = (Number(s.disk_total) || 0) ? clamp((Number(s.disk_used) || 0) / Number(s.disk_total) * 100, 0, 100) : 0;
+  const sub = [s.os, s.region, (s.cpu_cores ? s.cpu_cores + (lang === 'en' ? ' cores' : ' 核') : '')].filter(Boolean).join(' · ');
+  return '<div class="server-row" data-server="' + esc(s.id) + '" role="link" tabindex="0">'
+    + '<span class="dot ' + (on ? 'on' : 'off') + '"></span>'
+    + '<div class="srv-cell"><div class="srv-name">' + esc(s.name || s.id) + '</div>'
+    + (sub ? '<div class="srv-sub">' + esc(sub) + '</div>' : '') + '</div>'
+    + '<div class="mini mini-cpu"><div class="bar-label"><span>CPU</span><b class="num">' + cpuPct.toFixed(1) + '%</b></div>'
+    + '<div class="bar"><i class="' + barClass(cpuPct) + '" style="width:' + cpuPct.toFixed(1) + '%"></i></div></div>'
+    + '<div class="mini mini-mem"><div class="bar-label"><span>' + t('memory') + '</span><b class="num">' + memPct.toFixed(1) + '%</b></div>'
+    + '<div class="bar"><i class="' + barClass(memPct) + '" style="width:' + memPct.toFixed(1) + '%"></i></div></div>'
+    + '<div class="cell-disk"><span class="cell-label">' + t('disk') + '</span><span class="cell-value num">' + fmtMB(s.disk_used) + ' / ' + fmtMB(s.disk_total) + '</span></div>'
+    + '<div class="cell-net"><span class="cell-label">' + t('network') + '</span><span class="speed"><span class="down">↓ ' + fmtSpeed(s.net_in_speed) + '</span> <span class="up">↑ ' + fmtSpeed(s.net_out_speed) + '</span></span></div>'
+    + '<div class="cell-uptime"><span class="cell-label">' + t('uptime') + '</span><span class="cell-value uptime ' + (on ? '' : 'off') + '">' + (on ? fmtUptime(s.boot_time) : t('offline')) + '</span></div>'
+    + '</div>';
+}
+
+function renderHomeView() {
+  const view = $('#view');
+  const all = serverList();
+  const q = searchQuery.trim().toLowerCase();
+  const list = q ? all.filter((s) => String(s.name || '').toLowerCase().includes(q)) : all;
+  let html = '<h1>' + esc(siteConfig ? (siteConfig.site_title || 'Server Monitor') : 'Server Monitor') + '</h1>'
+    + '<p class="sub">' + esc(String(stats ? stats.total : all.length)) + ' ' + t('servers') + '</p>';
+  if (!serversCache) {
+    html += '<div class="loading">' + t('loading') + '</div>';
+  } else if (all.length === 0) {
+    html += '<div class="empty"><h2>' + t('noServers') + '</h2><p>' + t('noServersDesc') + '</p></div>';
+  } else if (list.length === 0) {
+    html += '<div class="empty"><h2>' + (lang === 'en' ? 'No matches' : '没有匹配的服务器') + '</h2><p>' + esc(searchQuery) + '</p></div>';
+  } else {
+    html += '<div class="server-list" id="serverList">' + list.map(serverRowHTML).join('') + '</div>';
+  }
+  view.innerHTML = html;
+}
+
+async function loadHome() {
+  currentRoute = { name: 'home', id: null };
+  currentServer = null;
+  if (!serversCache) {
+    $('#view').innerHTML = '<div class="loading">' + t('loading') + '</div>';
+  }
+  try {
+    const d = await getServers();
+    syncServersFromRest(d.servers || []);
+    stats = d.stats || null;
+    sysConfig = d.sysConfig || sysConfig;
+    renderTopStats();
+    renderHomeView();
+    connectWS('home', (d.servers || []).map((s) => s.id));
+  } catch (e) {
+    if (e && e.status === 401) return; /* apiFetch already redirected to /admin */
+    $('#view').innerHTML = '<div class="error-box"><h2>' + t('loadFailed') + '</h2><p>'
+      + esc(e && e.message ? e.message : '') + '</p><p><a href="#/">' + t('retry') + '</a></p></div>';
+    setWsStatus('off');
+  }
+}
+
+/* ---------------- detail ---------------- */
+const RANGES = [
+  { label: '10分钟', en: '10m', hours: 0.167 },
+  { label: '30分钟', en: '30m', hours: 0.5 },
+  { label: '1小时', en: '1h', hours: 1 },
+  { label: '6小时', en: '6h', hours: 6 },
+  { label: '12小时', en: '12h', hours: 12 },
+  { label: '24小时', en: '24h', hours: 24 },
+  { label: '7天', en: '7d', hours: 168 },
+];
+function rangeLabel(r) { return lang === 'en' ? r.en : r.label; }
+
+async function loadDetail(id, isRestore) {
+  const token = id;
+  currentRoute = { name: 'detail', id: token };
+  detailNotFound = false;
+  if (!isRestore) {
+    $('#view').innerHTML = '<div class="loading">' + t('loading') + '</div>';
+  }
+  try {
+    const [srv, hist] = await Promise.all([getServer(token), getHistory(token, currentHours)]);
+    if (currentRoute.name !== 'detail' || currentRoute.id !== token) return; /* user navigated away */
+    currentServer = srv || {};
+    upsertServer(currentServer);
+    currentHistory = (hist || []).slice().sort((a, b) => (Number(a.timestamp) || 0) - (Number(b.timestamp) || 0));
+    renderDetailView();
+    connectWS('detail');
+  } catch (e) {
+    if (currentRoute.name !== 'detail' || currentRoute.id !== token) return;
+    if (e && e.status === 401) return;
+    if (e && e.status === 404) {
+      detailNotFound = true;
+      currentServer = null;
+      renderDetailView();
+      return;
+    }
+    $('#view').innerHTML = '<div class="error-box"><h2>' + t('loadFailed') + '</h2><p>'
+      + esc(e && e.message ? e.message : '') + '</p><p><a href="#/server/' + encodeURIComponent(token) + '">' + t('retry') + '</a></p></div>';
+    setWsStatus('off');
+  }
+}
+
+async function changeRange(hours) {
+  if (hours === currentHours || !currentRoute.id) return;
+  currentHours = hours;
+  try {
+    const hist = await getHistory(currentRoute.id, hours);
+    if (currentRoute.name !== 'detail') return;
+    currentHistory = (hist || []).slice().sort((a, b) => (Number(a.timestamp) || 0) - (Number(b.timestamp) || 0));
+    renderDetailView();
+  } catch (_) { /* keep the old chart on failure */ }
+}
+
+function metricHTML(label, value, sub, barPct) {
+  return '<div class="metric"><div class="m-label">' + label + '</div>'
+    + '<div class="m-value num">' + value + '</div>'
+    + (sub ? '<div class="m-sub">' + sub + '</div>' : '')
+    + (typeof barPct === 'number'
+      ? '<div class="bar m-bar"><i class="' + barClass(barPct) + '" style="width:' + clamp(barPct, 0, 100).toFixed(1) + '%"></i></div>'
+      : '')
+    + '</div>';
+}
+
+function gpuList(s) {
+  let g = s.gpu_info;
+  if (typeof g === 'string') { try { g = JSON.parse(g); } catch (_) { g = []; } }
+  if (!Array.isArray(g)) return [];
+  return g.filter((x) => x && (x.name || x.info != null));
+}
+
+function hasDiskIo(s) {
+  const d = s.disk;
+  if (!d || typeof d !== 'object') return false;
+  return ['read_bps', 'write_bps', 'read_iops', 'write_iops', 'await_ms', 'util'].some((k) => Number(d[k]) > 0);
+}
+
+function renderDetailView() {
+  const view = $('#view');
+  if (detailNotFound || !currentServer) {
+    view.innerHTML = '<a class="back-link" href="#/">' + t('back') + '</a>'
+      + '<div class="error-box"><h2>' + t('notFound') + '</h2><p>' + t('notFoundDesc') + '</p></div>';
+    return;
+  }
+  const s = currentServer;
+  const on = isOnline(s);
+  const cpuPct = clamp(Number(s.cpu) || 0, 0, 100);
+  const memPct = (Number(s.ram_total) || 0) ? clamp((Number(s.ram_used) || 0) / Number(s.ram_total) * 100, 0, 100) : 0;
+  const swapPct = (Number(s.swap_total) || 0) ? clamp((Number(s.swap_used) || 0) / Number(s.swap_total) * 100, 0, 100) : 0;
+  const diskPct = (Number(s.disk_total) || 0) ? clamp((Number(s.disk_used) || 0) / Number(s.disk_total) * 100, 0, 100) : 0;
+  const gpus = gpuList(s);
+
+  let html = '<a class="back-link" href="#/">' + t('back') + '</a>'
+    + '<div class="detail-head"><h1>' + esc(s.name || s.id) + '</h1>'
+    + '<span class="status-text ' + (on ? 'on' : 'off') + '">● ' + (on ? t('online') : t('offline')) + '</span></div>'
+    + '<p class="sub">' + esc([s.os, s.arch, s.region].filter(Boolean).join(' · '))
+    + (s.cpu_info ? ' · ' + esc(s.cpu_info) : '') + (s.cpu_cores ? ' · ' + s.cpu_cores + (lang === 'en' ? ' cores' : ' 核') : '') + '</p>';
+
+  html += '<div class="metric-grid">'
+    + metricHTML('CPU', cpuPct.toFixed(1) + '%', s.cpu_cores ? s.cpu_cores + (lang === 'en' ? ' cores' : ' 核') : '', cpuPct)
+    + metricHTML(t('memory'), fmtMB(s.ram_used) + ' / ' + fmtMB(s.ram_total), memPct.toFixed(1) + '%', memPct)
+    + metricHTML(t('swap'), fmtMB(s.swap_used) + ' / ' + fmtMB(s.swap_total), (Number(s.swap_total) || 0) ? swapPct.toFixed(1) + '%' : '—', (Number(s.swap_total) || 0) ? swapPct : undefined)
+    + metricHTML(t('disk'), fmtMB(s.disk_used) + ' / ' + fmtMB(s.disk_total), diskPct.toFixed(1) + '%', diskPct)
+    + metricHTML(t('network'), '↓ ' + fmtSpeed(s.net_in_speed) + '<br>↑ ' + fmtSpeed(s.net_out_speed), t('totalTraffic') + ' ↓ ' + fmtBytes(s.net_rx_monthly || s.net_rx) + ' ↑ ' + fmtBytes(s.net_tx_monthly || s.net_tx))
+    + metricHTML(t('load'), esc(s.load_avg || '—'), '', undefined)
+    + metricHTML(t('processes'), String(Number(s.processes) || 0), 'TCP ' + (Number(s.tcp_conn) || 0) + ' · UDP ' + (Number(s.udp_conn) || 0), undefined)
+    + metricHTML(t('uptime'), on ? fmtUptime(s.boot_time) : t('offline'), s.agent_version ? t('agentVersion') + ' ' + esc(s.agent_version) : '', undefined)
+    + '</div>';
+
+  html += '<div class="range-row">' + RANGES.map((r) =>
+    '<button type="button" class="range-btn' + (r.hours === currentHours ? ' active' : '') + '" data-hours="' + r.hours + '">' + rangeLabel(r) + '</button>'
+  ).join('') + '</div>';
+
+  html += '<div class="chart-card"><h3>CPU</h3><p class="chart-sub">' + rangeLabel(RANGES.find((r) => r.hours === currentHours) || RANGES[0]) + '</p><canvas id="chartCpu" height="150"></canvas></div>';
+  html += '<div class="chart-card"><h3>' + t('memory') + '</h3><p class="chart-sub">' + rangeLabel(RANGES.find((r) => r.hours === currentHours) || RANGES[0]) + '</p><canvas id="chartMem" height="150"></canvas></div>';
+  html += '<div class="chart-card"><h3>' + t('network') + '</h3><p class="chart-sub">' + rangeLabel(RANGES.find((r) => r.hours === currentHours) || RANGES[0]) + '</p><canvas id="chartNet" height="150"></canvas>'
+    + '<div class="chart-legend"><span><i class="legend-swatch" style="background:#2f7d4f"></i>' + t('inSpeed') + '</span><span><i class="legend-swatch" style="background:#7a9cc6"></i>' + t('outSpeed') + '</span></div></div>';
+
+  /* three-net latency/loss, taken ONLY from the history rows (no extra request) */
+  const latSection = latencySectionHTML();
+  if (latSection) html += latSection;
+
+  /* extra info: disk IO + GPU, only when the data exists */
+  const extras = [];
+  if (hasDiskIo(s)) {
+    const d = s.disk;
+    extras.push('<div class="metric"><div class="m-label">' + t('diskIo') + '</div><div class="m-value num">' + fmtSpeed(d.read_bps) + ' / ' + fmtSpeed(d.write_bps) + '</div><div class="m-sub">' + t('readSpeed') + ' ' + fmtSpeed(d.read_bps) + ' · ' + t('writeSpeed') + ' ' + fmtSpeed(d.write_bps) + ' · util ' + (Number(d.util) || 0).toFixed(1) + '%</div></div>');
+  }
+  if (gpus.length) {
+    gpus.forEach((g) => extras.push('<div class="metric"><div class="m-label">' + t('gpu') + '</div><div class="m-value num" style="font-size:15px">' + esc(g.name || ('GPU ' + g.id)) + '</div><div class="m-sub">' + (g.info != null ? Number(g.info).toFixed(1) + '%' : '') + '</div></div>'));
+  }
+  if (extras.length) html += '<div class="metric-grid" style="margin-top:0">' + extras.join('') + '</div>';
+
+  view.innerHTML = html;
+  drawDetailCharts();
+}
+
+function latencySectionHTML() {
+  const cfg = siteConfig || {};
+  const carriers = [
+    { key: 'ct', name: cfg.custom_ct_name || 'CT' },
+    { key: 'cu', name: cfg.custom_cu_name || 'CU' },
+    { key: 'cm', name: cfg.custom_cm_name || 'CM' },
+    { key: 'bd', name: cfg.custom_bd_name || 'BGP' },
+  ];
+  const nodes = [1, 2, 3, 4].map((n) => ({ key: 'node_' + n, name: cfg['node_' + n + '_name'] || ('Node ' + n) }));
+  const rows = currentHistory || [];
+  const latest = {};
+  for (let i = rows.length - 1; i >= 0; i--) {
+    const r = rows[i];
+    let any = false;
+    carriers.concat(nodes).forEach((c) => {
+      if (latest[c.key] === undefined && r['ping_' + c.key] !== undefined && r['ping_' + c.key] !== false) {
+        latest[c.key] = { ping: r['ping_' + c.key], loss: r['loss_' + c.key] };
+        any = true;
+      }
+    });
+    if (any && Object.keys(latest).length >= carriers.length + nodes.length) break;
+  }
+  const entries = carriers.concat(nodes).filter((c) => latest[c.key]);
+  if (!entries.length) return '';
+  let html = '<div class="chart-card"><h3>' + t('latency') + '</h3>'
+    + '<table class="net-table"><thead><tr><th></th><th class="num">' + (lang === 'en' ? 'Latency' : '延迟') + '</th><th class="num">' + (lang === 'en' ? 'Loss' : '丢包') + '</th></tr></thead><tbody>';
+  entries.forEach((c) => {
+    const p = latVal(latest[c.key].ping);
+    const l = latVal(latest[c.key].loss);
+    const pTxt = !p.show ? '—' : p.timeout ? '<span class="timeout">' + t('timeout') + '</span>' : p.value.toFixed(0) + ' ms';
+    const lTxt = !l.show ? '—' : l.timeout ? '<span class="timeout">' + t('timeout') + '</span>' : Number(l.value).toFixed(1) + '%';
+    html += '<tr><td>' + esc(c.name) + '</td><td class="num">' + pTxt + '</td><td class="num">' + lTxt + '</td></tr>';
+  });
+  html += '</tbody></table></div>';
+  return html;
+}
+
+/* ---------------- canvas charts ---------------- */
+function drawLineChart(canvas, series, opts) {
+  if (!canvas) return;
+  opts = opts || {};
+  const dpr = window.devicePixelRatio || 1;
+  const w = canvas.clientWidth || canvas.parentElement.clientWidth || 600;
+  const h = 150;
+  canvas.width = Math.round(w * dpr);
+  canvas.height = Math.round(h * dpr);
+  const ctx = canvas.getContext('2d');
+  ctx.scale(dpr, dpr);
+  ctx.clearRect(0, 0, w, h);
+  const themeAttr = document.documentElement.getAttribute('data-theme');
+  const dark = themeAttr === 'dark'
+    || (themeAttr == null && window.matchMedia('(prefers-color-scheme: dark)').matches);
+  const gridColor = dark ? '#2c2c2c' : '#ececec';
+  const textColor = dark ? '#9a9a9a' : '#a3a3a3';
+  const padL = 44, padR = 10, padT = 8, padB = 20;
+  const iw = w - padL - padR, ih = h - padT - padB;
+
+  const allPts = [];
+  series.forEach((s) => (s.points || []).forEach((p) => allPts.push(p)));
+  if (!allPts.length) {
+    ctx.fillStyle = textColor;
+    ctx.font = '12px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(lang === 'en' ? 'No data in this range' : '该时间范围内暂无数据', w / 2, h / 2);
+    return;
+  }
+  let tMin = Infinity, tMax = -Infinity;
+  allPts.forEach((p) => { if (p.t < tMin) tMin = p.t; if (p.t > tMax) tMax = p.t; });
+  if (tMax - tMin < 60000) { tMax = tMin + 60000; }
+  let vMax = opts.max != null ? opts.max : 0;
+  if (opts.max == null) {
+    allPts.forEach((p) => { if (p.v > vMax) vMax = p.v; });
+    vMax = vMax > 0 ? vMax * 1.15 : 1;
+  }
+  const vMin = opts.min != null ? opts.min : 0;
+  const X = (t) => padL + ((t - tMin) / (tMax - tMin)) * iw;
+  const Y = (v) => padT + ih - ((clamp(v, vMin, vMax) - vMin) / (vMax - vMin)) * ih;
+
+  /* grid + y labels */
+  ctx.strokeStyle = gridColor;
+  ctx.fillStyle = textColor;
+  ctx.font = '11px sans-serif';
+  ctx.textAlign = 'right';
+  ctx.lineWidth = 1;
+  const steps = 4;
+  for (let i = 0; i <= steps; i++) {
+    const v = vMin + (vMax - vMin) * (i / steps);
+    const y = Y(v);
+    ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(w - padR, y); ctx.stroke();
+    ctx.fillText(opts.formatY ? opts.formatY(v) : v.toFixed(0), padL - 6, y + 4);
+  }
+  /* x labels */
+  ctx.textAlign = 'center';
+  for (let i = 0; i <= 3; i++) {
+    const tt = tMin + (tMax - tMin) * (i / 3);
+    ctx.fillText(fmtClock(tt), X(tt), h - 6);
+  }
+  /* lines */
+  series.forEach((s) => {
+    const pts = (s.points || []).slice().sort((a, b) => a.t - b.t);
+    if (pts.length < 1) return;
+    ctx.strokeStyle = s.color;
+    ctx.lineWidth = 1.6;
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    pts.forEach((p, i) => { if (i === 0) ctx.moveTo(X(p.t), Y(p.v)); else ctx.lineTo(X(p.t), Y(p.v)); });
+    ctx.stroke();
+    const last = pts[pts.length - 1];
+    ctx.fillStyle = s.color;
+    ctx.beginPath(); ctx.arc(X(last.t), Y(last.v), 2.5, 0, Math.PI * 2); ctx.fill();
+  });
+}
+
+function drawDetailCharts() {
+  const rows = (currentHistory || []).slice().sort((a, b) => (Number(a.timestamp) || 0) - (Number(b.timestamp) || 0));
+  const cpuPts = rows.filter((r) => typeof r.cpu === 'number').map((r) => ({ t: Number(r.timestamp), v: clamp(Number(r.cpu), 0, 100) }));
+  const memPts = rows.filter((r) => typeof r.ram_used === 'number' && Number(r.ram_total) > 0)
+    .map((r) => ({ t: Number(r.timestamp), v: clamp(Number(r.ram_used) / Number(r.ram_total) * 100, 0, 100) }));
+  const inPts = rows.filter((r) => typeof r.net_in_speed === 'number').map((r) => ({ t: Number(r.timestamp), v: Math.max(0, Number(r.net_in_speed)) }));
+  const outPts = rows.filter((r) => typeof r.net_out_speed === 'number').map((r) => ({ t: Number(r.timestamp), v: Math.max(0, Number(r.net_out_speed)) }));
+  drawLineChart($('#chartCpu'), [{ label: 'CPU', color: '#2f7d4f', points: cpuPts }],
+    { min: 0, max: 100, formatY: (v) => v.toFixed(0) + '%' });
+  drawLineChart($('#chartMem'), [{ label: t('memory'), color: '#7a9cc6', points: memPts }],
+    { min: 0, max: 100, formatY: (v) => v.toFixed(0) + '%' });
+  drawLineChart($('#chartNet'), [
+    { label: t('inSpeed'), color: '#2f7d4f', points: inPts },
+    { label: t('outSpeed'), color: '#7a9cc6', points: outPts },
+  ], { min: 0, formatY: (v) => fmtBytes(v) });
+}
+
+/* ---------------- live render entry (called at most once per second from WS) ---------------- */
+function renderLive() {
+  renderTopStats();
+  if (currentRoute.name === 'home') {
+    if (serversCache) renderHomeView();
+  } else if (currentRoute.name === 'detail' && currentServer && !detailNotFound) {
+    renderDetailView();
+  }
+}
+
+/* ---------------- theme (light / dark / auto) ---------------- */
+const THEME_KEY = 'cfsm-minimal-theme';
+function themeChoice() {
+  const saved = localStorage.getItem(THEME_KEY);
+  if (saved === 'light' || saved === 'dark' || saved === 'auto') return saved;
+  const opt = siteConfig && siteConfig.theme_options && siteConfig.theme_options.theme;
+  if (opt === 'light' || opt === 'dark' || opt === 'auto') return opt;
+  const pref = siteConfig && siteConfig.preferred_theme;
+  if (pref === 'light' || pref === 'dark' || pref === 'auto') return pref;
+  return 'auto';
+}
+function applyTheme(choice) {
+  const html = document.documentElement;
+  if (choice === 'dark') html.setAttribute('data-theme', 'dark');
+  else if (choice === 'light') html.setAttribute('data-theme', 'light');
+  else html.removeAttribute('data-theme');
+  const btn = $('#themeToggle');
+  if (btn) {
+    btn.textContent = choice === 'dark' ? '☾' : choice === 'light' ? '☀' : '◐';
+    btn.title = choice === 'dark' ? '深色' : choice === 'light' ? '浅色' : '跟随系统';
+  }
+}
+function cycleTheme() {
+  const order = ['auto', 'light', 'dark'];
+  const cur = themeChoice();
+  const next = order[(order.indexOf(cur) + 1) % order.length];
+  localStorage.setItem(THEME_KEY, next);
+  applyTheme(next);
+  saveThemeOptions({ theme: next });
+  if (currentRoute.name === 'detail') drawDetailCharts();
+}
+window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
+  if (themeChoice() === 'auto' && currentRoute.name === 'detail') drawDetailCharts();
+});
+
+/* ---------------- events ---------------- */
+$('#themeToggle').addEventListener('click', cycleTheme);
+$('#searchInput').addEventListener('input', (e) => {
+  searchQuery = e.target.value || '';
+  if (currentRoute.name === 'home' && serversCache) renderHomeView();
+});
+$('#view').addEventListener('click', (e) => {
+  const row = e.target.closest('[data-server]');
+  if (row) { location.hash = '#/server/' + encodeURIComponent(row.getAttribute('data-server')); return; }
+  const rb = e.target.closest('[data-hours]');
+  if (rb) { changeRange(Number(rb.getAttribute('data-hours'))); return; }
+});
+$('#view').addEventListener('keydown', (e) => {
+  if (e.key !== 'Enter') return;
+  const row = e.target.closest('[data-server]');
+  if (row) location.hash = '#/server/' + encodeURIComponent(row.getAttribute('data-server'));
+});
+window.addEventListener('hashchange', route);
+window.addEventListener('resize', () => {
+  if (currentRoute.name === 'detail' && currentServer) drawDetailCharts();
+});
+
+/* ---------------- boot ---------------- */
+async function boot() {
+  try {
+    await getConfig();
+  } catch (e) {
+    $('#view').innerHTML = '<div class="error-box"><h2>' + t('loadFailed') + '</h2><p>'
+      + esc(e && e.message ? e.message : 'Network error') + '</p></div>';
+    return;
+  }
+  applyTheme(themeChoice());
+  route();
+}
+boot();

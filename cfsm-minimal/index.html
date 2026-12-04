@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="apiBase" content="https://cf-server-monitor.cfdns-seek.workers.dev">
+<title>Server Monitor</title>
+<link rel="stylesheet" href="assets/app.css">
+</head>
+<body>
+<div id="app" class="app">
+  <header class="topbar">
+    <a class="brand" href="#/" id="brand">Server Monitor</a>
+    <div class="top-right">
+      <span class="top-stats" id="topStats"></span>
+      <input class="search" id="searchInput" type="search" placeholder="搜索服务器…" autocomplete="off" hidden>
+      <button class="icon-btn" id="themeToggle" type="button" title="切换深色 / 浅色">◐</button>
+      <a class="admin-link" id="adminLink" href="/admin#/admin">管理</a>
+    </div>
+  </header>
+
+  <main id="view" class="view"></main>
+
+  <footer class="footer">
+    <a id="poweredBy" href="https://github.com/huilang-me/CF-Server-Monitor/" target="_blank" rel="noopener">Powered by CF Server Monitor</a>
+    <span class="ws-dot" id="wsDot" title="实时连接状态"></span>
+    <span class="ws-text" id="wsText"></span>
+  </footer>
+</div>
+
+<div id="turnstileBox" class="turnstile-box" hidden></div>
+
+<div id="wsTimeoutModal" class="modal" hidden>
+  <div class="modal-card">
+    <h2>实时连接已暂停</h2>
+    <p>已达到后台设置的实时连接时长上限。是否继续保持实时更新？</p>
+    <div class="modal-actions">
+      <button id="wsResumeBtn" type="button" class="btn-primary">继续连接</button>
+      <button id="wsStopBtn" type="button" class="btn-ghost">不再连接</button>
+    </div>
+  </div>
+</div>
+
+<script src="assets/app.js"></script>
+</body>
+</html>
