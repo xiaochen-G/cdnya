@@ -723,16 +723,21 @@ function trafficQuotaHTML(s) {
   const remaining = limit > 0 ? Math.max(0, limit - used) : null;
   const resetIn = nextResetDays(s.reset_day);
   const onlineDays = boot ? Math.max(0, Math.floor((Date.now() - boot) / 86400000)) : null;
-  let html = '<div class="srv-quota"><div class="quota-line"><span>' + t('used') + ' ' + fmtBytes(used) + '</span><span>' + t('limit') + ' ' + (limit > 0 ? fmtBytes(limit) : '∞') + '</span></div>';
+  /* One row (Dario 2026-12-04): used/limit/remaining/reset/online all on a
+     single line joined by ' · '. The old two-row layout (quota-line +
+     quota-sub) wasted a row, most visibly on mobile. */
+  const parts = [];
+  parts.push(t('used') + ' ' + fmtBytes(used));
+  parts.push(t('limit') + ' ' + (limit > 0 ? fmtBytes(limit) : '∞'));
+  parts.push((lang === 'en' ? 'Remaining ' : '剩余 ') + (remaining != null ? fmtBytes(remaining) : '∞'));
+  if (resetIn != null) parts.push(lang === 'en' ? 'Resets in ' + resetIn + ' days' : resetIn + '天后重置');
+  if (onlineDays != null) parts.push(lang === 'en' ? 'Online: ' + onlineDays + 'd' : '在线：' + onlineDays + '天');
+  let html = '<div class="srv-quota"><div class="quota-line">' + parts.join(' · ') + '</div>';
   if (limit > 0) {
     const pct = clamp(used / limit * 100, 0, 100);
     html += '<div class="bar"><i class="' + barClass(pct) + '" style="width:' + pct.toFixed(1) + '%"></i></div>';
   }
-  const parts = [];
-  parts.push((lang === 'en' ? 'Remaining ' : '剩余 ') + (remaining != null ? fmtBytes(remaining) : '∞'));
-  if (resetIn != null) parts.push(lang === 'en' ? 'Resets in ' + resetIn + ' days' : resetIn + '天后重置');
-  if (onlineDays != null) parts.push(lang === 'en' ? 'Online: ' + onlineDays + 'd' : '在线：' + onlineDays + '天');
-  html += '<div class="quota-sub">' + parts.join(' · ') + '</div></div>';
+  html += '</div>';
   return html;
 }
 
