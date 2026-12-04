@@ -27,12 +27,13 @@ function flagEmoji(code) {
 function flagHTML(code) {
   const c = String(code || '').trim().toUpperCase();
   if (!/^[A-Z]{2}$/.test(c)) return '';
-  /* flag-icons via raw.githubusercontent.com: the Worker's CSP img-src only
-     allows 'self', challenges.cloudflare.com, raw.githubusercontent.com and
-     data: — flagcdn.com and cdn.jsdelivr.net are BLOCKED by CSP (the img is
-     generated but never loads, then onerror hides it). raw.githubusercontent
-     is explicitly allowed, and serves the same flag-icons SVGs. */
-  return '<img class="flag-img" src="https://raw.githubusercontent.com/lipis/flag-icons/main/flags/4x3/' + c.toLowerCase() + '.svg" alt="' + c + '" loading="lazy" onerror="this.style.display=\'none\'">';
+  /* flags bundled in the theme (v10.10, Dario: 走我们站代理): the SVGs live
+     in assets/flags/ (271 flag-icons 4x3 files) and the Worker serves them
+     as theme assets from its own domain ('self'), which the CSP img-src
+     allows. The browser never talks to raw.githubusercontent.com — the
+     Worker fetches the theme files server-side and proxies them. This
+     replaces the direct raw.githubusercontent.com URL (v9.1–v10.9). */
+  return '<img class="flag-img" src="assets/flags/' + c.toLowerCase() + '.svg" alt="' + c + '" loading="lazy" onerror="this.style.display=\'none\'">';
 }
 
 function fmtBytes(v) {
