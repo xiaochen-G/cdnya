@@ -1521,7 +1521,7 @@ function renderDetailView() {
   if (gpus.length) {
     gpus.forEach((g) => extras.push('<div class="metric"><div class="m-label">' + t('gpu') + '</div><div class="m-value num" style="font-size:15px">' + esc(g.name || ('GPU ' + g.id)) + '</div><div class="m-sub">' + (g.info != null ? Number(g.info).toFixed(1) + '%' : '') + '</div></div>'));
   }
-  if (extras.length) html += '<div class="metric-grid" style="margin-top:0">' + extras.join('') + '</div>';
+  if (extras.length) html += '<div class="metric-grid detail-extras" style="margin-top:0">' + extras.join('') + '</div>';
 
   view.innerHTML = html;
   drawDetailCharts();

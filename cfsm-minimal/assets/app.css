@@ -283,6 +283,11 @@ button { font: inherit; color: inherit; }
   gap: 10px;
   margin: 18px 0 22px;
 }
+/* detail-page extras (Disk IO / GPU, v10.9, Dario: 磁盘 IO 卡片太小):
+   a lone extra sat in 1 of 4 columns (~1/4 width) while every other
+   detail card is full width. auto-fit lets 1 item span the full width
+   and 2 items split it half/half. */
+.detail-extras { grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
 .metric {
   background: var(--card);
   border: 1px solid var(--border);
