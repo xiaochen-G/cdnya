@@ -747,7 +747,6 @@ function serverRowHTML(s) {
   const memPct = (Number(s.ram_total) || 0) ? clamp((Number(s.ram_used) || 0) / Number(s.ram_total) * 100, 0, 100) : 0;
   const diskPct = (Number(s.disk_total) || 0) ? clamp((Number(s.disk_used) || 0) / Number(s.disk_total) * 100, 0, 100) : 0;
   const sub = [s.os, (s.cpu_cores ? s.cpu_cores + (lang === 'en' ? ' cores' : ' 核') : '')].filter(Boolean).join(' · ');
-  const uptime = on ? fmtUptime(s.boot_time) : t('offline');
   const cpuSize = s.cpu_cores ? (s.cpu_cores + (lang === 'en' ? ' cores' : ' 核')) : '';
   const memSize = (Number(s.ram_total) || 0) ? (fmtMB(s.ram_used) + ' / ' + fmtMB(s.ram_total)) : '';
   const diskSize = (Number(s.disk_total) || 0) ? (fmtMB(s.disk_used) + ' / ' + fmtMB(s.disk_total)) : '';
@@ -774,8 +773,7 @@ function serverRowHTML(s) {
     + '<span class="dot ' + (on ? 'on' : 'off') + '"></span>'
     + '<div class="srv-cell"><div class="srv-name">' + (flagHTML(s.region) ? '<span class="srv-flag">' + flagHTML(s.region) + '</span>' : '') + esc(s.name || s.id) + '</div>'
     + (sub ? '<div class="srv-sub">' + esc(sub) + '</div>' : '') + '</div>'
-    + '<button type="button" class="traffic-btn" data-traffic="' + esc(s.id) + '" title="' + esc(t('trafficDialog')) + '">' + t('todayTraffic') + '</button>'
-    + '<span class="srv-uptime' + (on ? '' : ' off') + '">' + esc(uptime) + '</span>'
+    + '<button type="button" class="traffic-btn" data-traffic="' + esc(s.id) + '" title="' + esc(t('trafficDialog')) + '" aria-label="' + esc(t('trafficDialog')) + '"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M2.5 13.5v-5"/><path d="M6.5 13.5V3.5"/><path d="M10.5 13.5V7"/><path d="M14 13.5V5"/></svg></button>'
     + '<span class="srv-chev">›</span>'
     + '</div>'
     + badgesHTML

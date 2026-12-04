@@ -170,8 +170,6 @@ button { font: inherit; color: inherit; }
 }
 .srv-head .dot { margin-top: 7px; width: 9px; height: 9px; }
 .srv-cell { flex: 1; min-width: 0; }
-.srv-uptime { color: var(--muted); font-size: 12px; white-space: nowrap; margin-top: 3px; }
-.srv-uptime.off { color: var(--danger); }
 .srv-chev { color: var(--faint); font-size: 20px; line-height: 1; margin-top: 1px; }
 .srv-metrics {
   display: grid;
@@ -406,13 +404,17 @@ button { font: inherit; color: inherit; }
   border: 1px solid var(--border);
   background: var(--card);
   border-radius: 6px;
-  padding: 3px 9px;
-  font-size: 12px;
+  padding: 0;
+  width: 26px;
+  height: 26px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   color: var(--muted);
   cursor: pointer;
-  white-space: nowrap;
   margin-top: 1px;
 }
+.traffic-btn svg { display: block; }
 .traffic-btn:hover { background: var(--hover); color: var(--text); }
 .srv-metrics .mini-net { grid-column: 1 / -1; }
 .srv-traffic { display: flex; gap: 14px; }
