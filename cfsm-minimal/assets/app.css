@@ -1,5 +1,9 @@
 /* CF-Server-Monitor minimal theme — plain CSS, no build step. */
 
+/* The `hidden` attribute must win over any display rule (e.g. .modal uses
+   display:flex, which would otherwise override hidden and show the element). */
+[hidden] { display: none !important; }
+
 :root {
   --bg: #fafafa;
   --card: #ffffff;
