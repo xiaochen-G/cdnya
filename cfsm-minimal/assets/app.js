@@ -14,6 +14,12 @@ const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
 }[c]));
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+/* ISO 3166-1 alpha-2 code -> flag emoji (regional indicators); passthrough otherwise */
+function flagEmoji(code) {
+  const c = String(code || '').trim().toUpperCase();
+  if (!/^[A-Z]{2}$/.test(c)) return code || '';
+  return String.fromCodePoint(0x1F1E6 + c.charCodeAt(0) - 65, 0x1F1E6 + c.charCodeAt(1) - 65);
+}
 
 function fmtBytes(v) {
   v = Number(v) || 0;
@@ -615,7 +621,7 @@ function serverRowHTML(s) {
   const cpuPct = clamp(Number(s.cpu) || 0, 0, 100);
   const memPct = (Number(s.ram_total) || 0) ? clamp((Number(s.ram_used) || 0) / Number(s.ram_total) * 100, 0, 100) : 0;
   const diskPct = (Number(s.disk_total) || 0) ? clamp((Number(s.disk_used) || 0) / Number(s.disk_total) * 100, 0, 100) : 0;
-  const sub = [s.os, s.region, (s.cpu_cores ? s.cpu_cores + (lang === 'en' ? ' cores' : ' 核') : '')].filter(Boolean).join(' · ');
+  const sub = [s.os, flagEmoji(s.region), (s.cpu_cores ? s.cpu_cores + (lang === 'en' ? ' cores' : ' 核') : '')].filter(Boolean).join(' · ');
   const uptime = on ? fmtUptime(s.boot_time) : t('offline');
   const cpuSize = s.cpu_cores ? (s.cpu_cores + (lang === 'en' ? ' cores' : ' 核')) : '';
   const memSize = (Number(s.ram_total) || 0) ? (fmtMB(s.ram_used) + ' / ' + fmtMB(s.ram_total)) : '';
@@ -782,7 +788,7 @@ function renderDetailView() {
   let html = '<a class="back-link" href="#/">' + t('back') + '</a>'
     + '<div class="detail-head"><h1>' + esc(s.name || s.id) + '</h1>'
     + '<span class="status-text ' + (on ? 'on' : 'off') + '">● ' + (on ? t('online') : t('offline')) + '</span></div>'
-    + '<p class="sub">' + esc([s.os, s.arch, s.region].filter(Boolean).join(' · '))
+    + '<p class="sub">' + esc([s.os, s.arch, flagEmoji(s.region)].filter(Boolean).join(' · '))
     + (s.cpu_info ? ' · ' + esc(s.cpu_info) : '') + (s.cpu_cores ? ' · ' + s.cpu_cores + (lang === 'en' ? ' cores' : ' 核') : '') + '</p>';
 
   html += '<div class="metric-grid">'
