@@ -9,7 +9,7 @@
      API sends no Access-Control-Allow-Origin), e.g. itz.loc.cc showed
      "加载失败 / Failed to fetch" while curl worked. -->
 <title>Server Monitor</title>
-<link rel="stylesheet" href="assets/app.css?v=12">
+<link rel="stylesheet" href="assets/app.css?v=13">
 </head>
 <body>
 <div id="app" class="app">
@@ -45,6 +45,16 @@
   </div>
 </div>
 
-<script src="assets/app.js?v=12"></script>
+<div id="trafficModal" class="modal" hidden>
+  <div class="modal-card">
+    <h2 id="trafficModalTitle">今日流量与峰值</h2>
+    <div id="trafficModalBody"></div>
+    <div class="modal-actions">
+      <button id="trafficModalClose" type="button" class="btn-ghost">关闭</button>
+    </div>
+  </div>
+</div>
+
+<script src="assets/app.js?v=13"></script>
 </body>
 </html>

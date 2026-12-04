@@ -397,6 +397,50 @@ button { font: inherit; color: inherit; }
 .btn-ghost { background: transparent; border: 1px solid var(--border); color: var(--muted); }
 .btn-ghost:hover { background: var(--hover); color: var(--text); }
 
+/* ---- home v10: summary, groups, card extras, sites, traffic ---- */
+.srv-badges { display: flex; gap: 6px; flex-wrap: wrap; }
+.srv-badges .tag-badge { margin-left: 0; }
+.ip-badge { color: var(--accent); }
+.traffic-btn {
+  flex: none;
+  border: 1px solid var(--border);
+  background: var(--card);
+  border-radius: 6px;
+  padding: 3px 9px;
+  font-size: 12px;
+  color: var(--muted);
+  cursor: pointer;
+  white-space: nowrap;
+  margin-top: 1px;
+}
+.traffic-btn:hover { background: var(--hover); color: var(--text); }
+.srv-metrics .mini-net { grid-column: 1 / -1; }
+.srv-traffic { display: flex; gap: 14px; }
+.srv-traffic > div { flex: 1; min-width: 0; }
+.srv-traffic .cell-value { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.srv-traffic .down { color: var(--accent); }
+.srv-traffic .up { color: var(--muted); }
+.srv-quota { border-top: 1px solid var(--border); padding-top: 10px; }
+.quota-line { display: flex; justify-content: space-between; gap: 10px; font-size: 12.5px; color: var(--muted); }
+.srv-quota .bar { margin-top: 7px; }
+.quota-sub { font-size: 12px; color: var(--muted); margin-top: 7px; }
+.good { color: var(--accent); }
+.bad { color: var(--danger); }
+.sites { margin-top: 28px; }
+.sites h3 { font-size: 13.5px; font-weight: 600; margin: 0 0 10px; }
+.site-links { display: flex; gap: 8px; flex-wrap: wrap; }
+.site-link {
+  display: inline-block;
+  font-size: 12.5px;
+  color: var(--muted);
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 4px 12px;
+  white-space: nowrap;
+}
+.site-link:hover { color: var(--text); text-decoration: none; background: var(--hover); }
+
 /* ---- responsive ---- */
 @media (max-width: 860px) {
   .metric-grid { grid-template-columns: repeat(2, 1fr); }

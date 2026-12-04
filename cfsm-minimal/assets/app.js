@@ -112,6 +112,14 @@ const I18N = {
     sysInfo: '系统信息', netStats: '流量统计', todayTraffic: '今日流量',
     peakSpeed: '峰值速度', switchServer: '切换服务器', connections: '连接数',
     ping: 'Ping', realtime: '实时', used: '已用', limit: '限额', monthly: '月度',
+    onlineNodes: '在线节点', liveBandwidth: '实时带宽', assets: '资产概览',
+    idle: '闲置', lightLoad: '轻载', heavyLoad: '重载', rateNow: '实时速率',
+    expiresIn: '费用到期', expired: '已到期', tierStandard: '常规', tierEntry: '入门',
+    fxRealtime: '实时汇率计算', onlyYen: '仅计 ¥',
+    trafficDialog: '今日流量与峰值', samplingNote: '按 1 分钟采样',
+    all: '全部', ungrouped: '未分组', trafficStats: '今日流量统计',
+    mySites: '我的站点', openTrafficStats: '打开今日流量统计页',
+    node: '节点', close: '关闭',
   },
   en: {
     search: 'Search servers…', admin: 'Admin', online: 'Online', offline: 'Offline',
@@ -134,6 +142,14 @@ const I18N = {
     sysInfo: 'System info', netStats: 'Traffic stats', todayTraffic: "Today's traffic",
     peakSpeed: 'Peak speed', switchServer: 'Switch server', connections: 'Connections',
     ping: 'Ping', realtime: 'Live', used: 'Used', limit: 'Limit', monthly: 'Monthly',
+    onlineNodes: 'Online nodes', liveBandwidth: 'Live bandwidth', assets: 'Assets',
+    idle: 'Idle', lightLoad: 'Light load', heavyLoad: 'Heavy load', rateNow: 'Live rate',
+    expiresIn: 'Expires', expired: 'Expired', tierStandard: 'Standard', tierEntry: 'Starter',
+    fxRealtime: 'Live FX rates', onlyYen: '¥ only',
+    trafficDialog: "Today's traffic & peak", samplingNote: 'Sampled every 1 min',
+    all: 'All', ungrouped: 'Ungrouped', trafficStats: "Today's traffic stats",
+    mySites: 'My sites', openTrafficStats: 'Open today traffic stats',
+    node: 'Node', close: 'Close',
   },
 };
 let lang = 'zh';
@@ -610,6 +626,7 @@ function appendLiveSample(patch, ts) {
 
 /* ---------------- router ---------------- */
 let searchQuery = '';
+let groupFilter = ''; /* server_group filter on home ('' = all groups) */
 
 function route() {
   const hash = location.hash || '#/';
@@ -618,6 +635,9 @@ function route() {
   if (m) {
     $('#searchInput').hidden = true;
     loadDetail(decodeURIComponent(m[1]), false);
+  } else if (hash.split('?')[0] === '#/traffic') {
+    $('#searchInput').hidden = true;
+    loadTraffic();
   } else {
     $('#searchInput').hidden = false;
     loadHome();
@@ -656,6 +676,66 @@ function homeLatencyHTML(s) {
   return '<div class="srv-lat"><div class="lat-label">' + t('latency3') + '</div><div class="lat-grid">' + cells.join('') + '</div></div>';
 }
 
+/* days from local-midnight today until the next monthly reset day.
+   reset_day = day-of-month (1..31); clamps to the month's last day. */
+function nextResetDays(resetDay) {
+  const rd = Number(resetDay) || 0;
+  if (rd < 1 || rd > 31) return null;
+  const now = new Date();
+  const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const dim = (y, m) => new Date(y, m + 1, 0).getDate();
+  let y = now.getFullYear(), m = now.getMonth();
+  let cand = new Date(y, m, Math.min(rd, dim(y, m))).getTime();
+  if (cand <= todayStart) {
+    if (m === 11) { y += 1; m = 0; } else { m += 1; }
+    cand = new Date(y, m, Math.min(rd, dim(y, m))).getTime();
+  }
+  return Math.round((cand - todayStart) / 86400000);
+}
+
+/* days until expire_date (local-midnight based); null when unset/unparseable.
+   Negative = already expired. */
+function expireDays(s) {
+  const raw = s.expire_date;
+  if (raw == null || raw === '') return null;
+  let ms = Number(raw);
+  if (!isFinite(ms) || ms <= 0) {
+    ms = Date.parse(String(raw));
+    if (!isFinite(ms)) return null;
+  }
+  if (ms < 1e12) ms *= 1000; /* seconds -> ms */
+  const now = new Date();
+  const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  return Math.ceil((ms - todayStart) / 86400000);
+}
+
+/* traffic quota row: 已用 / 限额 + bar + 剩余 · Y天后重置 · 在线：Z天.
+   Used follows traffic_calc_type (max = larger of up/down, else sum).
+   Empty when there is no monthly data, no limit and no boot time. */
+function trafficQuotaHTML(s) {
+  const down = Number(s.net_rx_monthly) || 0;
+  const up = Number(s.net_tx_monthly) || 0;
+  const calc = String(s.traffic_calc_type || 'total').toLowerCase();
+  const used = (calc === 'max') ? Math.max(down, up) : down + up;
+  const limit = Number(s.traffic_limit) || 0;
+  const boot = Number(s.boot_time) || 0;
+  if (!used && !limit && !boot) return '';
+  const remaining = limit > 0 ? Math.max(0, limit - used) : null;
+  const resetIn = nextResetDays(s.reset_day);
+  const onlineDays = boot ? Math.max(0, Math.floor((Date.now() - boot) / 86400000)) : null;
+  let html = '<div class="srv-quota"><div class="quota-line"><span>' + t('used') + ' ' + fmtBytes(used) + '</span><span>' + t('limit') + ' ' + (limit > 0 ? fmtBytes(limit) : '∞') + '</span></div>';
+  if (limit > 0) {
+    const pct = clamp(used / limit * 100, 0, 100);
+    html += '<div class="bar"><i class="' + barClass(pct) + '" style="width:' + pct.toFixed(1) + '%"></i></div>';
+  }
+  const parts = [];
+  parts.push((lang === 'en' ? 'Remaining ' : '剩余 ') + (remaining != null ? fmtBytes(remaining) : '∞'));
+  if (resetIn != null) parts.push(lang === 'en' ? 'Resets in ' + resetIn + ' days' : resetIn + '天后重置');
+  if (onlineDays != null) parts.push(lang === 'en' ? 'Online: ' + onlineDays + 'd' : '在线：' + onlineDays + '天');
+  html += '<div class="quota-sub">' + parts.join(' · ') + '</div></div>';
+  return html;
+}
+
 function serverRowHTML(s) {
   const on = isOnline(s);
   const cpuPct = clamp(Number(s.cpu) || 0, 0, 100);
@@ -666,14 +746,34 @@ function serverRowHTML(s) {
   const cpuSize = s.cpu_cores ? (s.cpu_cores + (lang === 'en' ? ' cores' : ' 核')) : '';
   const memSize = (Number(s.ram_total) || 0) ? (fmtMB(s.ram_used) + ' / ' + fmtMB(s.ram_total)) : '';
   const diskSize = (Number(s.disk_total) || 0) ? (fmtMB(s.disk_used) + ' / ' + fmtMB(s.disk_total)) : '';
+  /* load as % of cores (Komari shows e.g. 111%); raw 1/5/15 values as sub */
+  const loadParts = String(s.load_avg || '').split(/\s+/).filter(Boolean);
+  const load1 = loadParts.length ? Number(loadParts[0]) : NaN;
+  const cores = Number(s.cpu_cores) || 0;
+  const loadPct = (isFinite(load1) && cores > 0) ? load1 / cores * 100 : null;
+  const loadTxt = loadPct != null ? loadPct.toFixed(0) + '%' : (isFinite(load1) ? load1.toFixed(2) : '—');
+  /* V4/V6 pills + group/tags pills (same rendering as the detail badges) */
+  const ipBadges = ((Number(s.ip_v4) === 1) ? '<span class="tag-badge ip-badge">V4</span>' : '')
+    + ((Number(s.ip_v6) === 1) ? '<span class="tag-badge ip-badge">V6</span>' : '');
+  const tagPills = tagBadges(s).map((b) => '<span class="tag-badge">' + esc(b) + '</span>').join('');
+  const badgesHTML = (ipBadges || tagPills) ? '<div class="srv-badges">' + ipBadges + tagPills + '</div>' : '';
+  /* traffic row: 实时速率 | 累计流量 | 费用到期 */
+  const monthlyDown = Number(s.net_rx_monthly) || 0;
+  const monthlyUp = Number(s.net_tx_monthly) || 0;
+  const expDays = expireDays(s);
+  const expCell = expDays == null ? ''
+    : '<div><div class="cell-label">' + t('expiresIn') + '</div><div class="cell-value num ' + (expDays < 0 ? 'bad' : 'good') + '">'
+      + (expDays < 0 ? t('expired') : (lang === 'en' ? expDays + ' days left' : '余 ' + expDays + '天')) + '</div></div>';
   return '<div class="server-row" data-server="' + esc(s.id) + '" role="link" tabindex="0">'
     + '<div class="srv-head">'
     + '<span class="dot ' + (on ? 'on' : 'off') + '"></span>'
     + '<div class="srv-cell"><div class="srv-name">' + (flagHTML(s.region) ? '<span class="srv-flag">' + flagHTML(s.region) + '</span>' : '') + esc(s.name || s.id) + '</div>'
     + (sub ? '<div class="srv-sub">' + esc(sub) + '</div>' : '') + '</div>'
+    + '<button type="button" class="traffic-btn" data-traffic="' + esc(s.id) + '" title="' + esc(t('trafficDialog')) + '">' + t('todayTraffic') + '</button>'
     + '<span class="srv-uptime' + (on ? '' : ' off') + '">' + esc(uptime) + '</span>'
     + '<span class="srv-chev">›</span>'
     + '</div>'
+    + badgesHTML
     + '<div class="srv-metrics">'
     + '<div class="mini"><div class="bar-label"><span>CPU</span><b class="num">' + cpuPct.toFixed(1) + '%</b></div>'
     + '<div class="bar"><i class="' + barClass(cpuPct) + '" style="width:' + cpuPct.toFixed(1) + '%"></i></div>'
@@ -684,18 +784,105 @@ function serverRowHTML(s) {
     + '<div class="mini"><div class="bar-label"><span>' + t('disk') + '</span><b class="num">' + diskPct.toFixed(1) + '%</b></div>'
     + '<div class="bar"><i class="' + barClass(diskPct) + '" style="width:' + diskPct.toFixed(1) + '%"></i></div>'
     + (diskSize ? '<div class="mini-sub num">' + esc(diskSize) + '</div>' : '') + '</div>'
-    + '<div class="mini mini-net"><div class="bar-label"><span>' + t('network') + '</span></div>'
-    + '<div class="speed"><span class="down">↓ ' + fmtSpeed(s.net_in_speed) + '</span> <span class="up">↑ ' + fmtSpeed(s.net_out_speed) + '</span></div></div>'
+    + '<div class="mini"><div class="bar-label"><span>' + t('load') + '</span><b class="num">' + loadTxt + '</b></div>'
+    + '<div class="bar"><i class="' + barClass(loadPct || 0) + '" style="width:' + clamp(loadPct || 0, 0, 100).toFixed(1) + '%"></i></div>'
+    + (s.load_avg ? '<div class="mini-sub num">' + esc(s.load_avg) + '</div>' : '') + '</div>'
+    + '<div class="mini mini-net"><div class="srv-traffic">'
+    + '<div><div class="cell-label">' + t('rateNow') + '</div><div class="cell-value num"><span class="down">↓ ' + fmtSpeed(s.net_in_speed) + '</span> <span class="up">↑ ' + fmtSpeed(s.net_out_speed) + '</span></div></div>'
+    + '<div><div class="cell-label">' + t('totalTraffic') + '</div><div class="cell-value num">↓ ' + fmtBytes(monthlyDown) + ' · ↑ ' + fmtBytes(monthlyUp) + '</div></div>'
+    + expCell
+    + '</div></div>'
     + '</div>'
+    + trafficQuotaHTML(s)
     + homeLatencyHTML(s)
     + '</div>';
+}
+
+/* monthly price sum (¥ only): billing_cycle month = full price,
+   year = price/12, anything else = skipped. */
+function sumMonthlyPrice(list) {
+  let total = 0, hasOther = false;
+  (list || []).forEach((s) => {
+    const p = Number(s.price);
+    if (!isFinite(p) || p <= 0) return;
+    const cur = String(s.currency || '¥').trim();
+    if (cur && cur !== '¥') { hasOther = true; return; }
+    const cycle = String(s.billing_cycle || 'month').toLowerCase();
+    if (cycle === 'year') total += p / 12;
+    else if (cycle === 'month' || cycle === '') total += p;
+  });
+  return { total: total, hasOther: hasOther };
+}
+
+/* load word from the average CPU of online servers */
+function loadWord(list) {
+  const on = (list || []).filter(isOnline);
+  if (!on.length) return t('idle');
+  const avg = on.reduce((a, s) => a + (Number(s.cpu) || 0), 0) / on.length;
+  return avg < 10 ? t('idle') : avg < 50 ? t('lightLoad') : t('heavyLoad');
+}
+
+/* 4 summary cards (Komari home top): online nodes / live bandwidth /
+   total traffic / assets. Reuses .metric-grid (4 cols, 2 on mobile). */
+function summaryHTML(list) {
+  const all = list || [];
+  const on = all.filter(isOnline);
+  const inSum = on.reduce((a, s) => a + (Number(s.net_in_speed) || 0), 0);
+  const outSum = on.reduce((a, s) => a + (Number(s.net_out_speed) || 0), 0);
+  const mDown = all.reduce((a, s) => a + (Number(s.net_rx_monthly) || 0), 0);
+  const mUp = all.reduce((a, s) => a + (Number(s.net_tx_monthly) || 0), 0);
+  const price = sumMonthlyPrice(all);
+  return '<div class="metric-grid">'
+    + metricHTML(t('onlineNodes'), on.length + ' / ' + all.length, '', all.length ? clamp(on.length / all.length * 100, 0, 100) : undefined)
+    + metricHTML(t('liveBandwidth'), fmtSpeed(inSum + outSum), '↑ ' + fmtSpeed(outSum) + ' · ↓ ' + fmtSpeed(inSum) + ' · ' + loadWord(all), undefined)
+    + metricHTML(t('totalTraffic'), fmtBytes(mDown + mUp), '↑ ' + fmtBytes(mUp) + ' · ↓ ' + fmtBytes(mDown) + ' · ' + t('tierStandard') + ' · <a href="#/traffic">' + t('openTrafficStats') + '</a>', undefined)
+    + metricHTML(t('assets'), '¥ ' + price.total.toFixed(2), (price.hasOther ? t('onlyYen') + ' · ' : '') + t('fxRealtime') + ' · ' + t('tierEntry'), undefined)
+    + '</div>';
+}
+
+function groupOf(s) {
+  const g = String(s.server_group || '').trim();
+  return g || t('ungrouped');
+}
+function groupCounts(all) {
+  const order = [], counts = new Map();
+  (all || []).forEach((s) => {
+    const g = groupOf(s);
+    if (!counts.has(g)) { counts.set(g, 0); order.push(g); }
+    counts.set(g, counts.get(g) + 1);
+  });
+  return order.map((g) => ({ name: g, count: counts.get(g) }));
+}
+function groupPillsHTML(all) {
+  const groups = groupCounts(all);
+  let html = '<div class="range-row">';
+  html += '<button type="button" class="range-btn' + (groupFilter === '' ? ' active' : '') + '" data-group="">' + esc(t('all')) + ' ' + all.length + '</button>';
+  groups.forEach((g) => {
+    html += '<button type="button" class="range-btn' + (groupFilter === g.name ? ' active' : '') + '" data-group="' + esc(g.name) + '">' + esc(g.name) + ' ' + g.count + '</button>';
+  });
+  return html + '</div>';
+}
+
+const MY_SITES = [
+  { name: '轻阅博客', url: 'https://blog.qingyue.de' },
+  { name: '轻图床', url: 'https://img.owo.name' },
+  { name: '临时邮箱', url: 'https://mail.akali.cc.cd' },
+  { name: '轻解析', url: 'https://parse.kcdn.us.ci' },
+  { name: '弹幕接口', url: 'https://danmu.cdnapi.us.ci' },
+];
+function sitesHTML() {
+  return '<div class="sites"><h3>' + t('mySites') + '</h3><div class="site-links">'
+    + MY_SITES.map((x) => '<a class="site-link" href="' + x.url + '" target="_blank" rel="noopener">' + esc(x.name) + '</a>').join('')
+    + '</div></div>';
 }
 
 function renderHomeView() {
   const view = $('#view');
   const all = serverList();
   const q = searchQuery.trim().toLowerCase();
-  const list = q ? all.filter((s) => String(s.name || '').toLowerCase().includes(q)) : all;
+  const list = all.filter((s) =>
+    (!groupFilter || groupOf(s) === groupFilter)
+    && (!q || String(s.name || '').toLowerCase().includes(q)));
   const total = stats ? Number(stats.total) || 0 : all.length;
   const on = stats ? Number(stats.online) || 0 : all.filter(isOnline).length;
   let html = '<div class="page-head"><span class="page-title">' + t('servers') + '</span>'
@@ -704,10 +891,15 @@ function renderHomeView() {
     html += '<div class="loading">' + t('loading') + '</div>';
   } else if (all.length === 0) {
     html += '<div class="empty"><h2>' + t('noServers') + '</h2><p>' + t('noServersDesc') + '</p></div>';
-  } else if (list.length === 0) {
-    html += '<div class="empty"><h2>' + (lang === 'en' ? 'No matches' : '没有匹配的服务器') + '</h2><p>' + esc(searchQuery) + '</p></div>';
   } else {
-    html += '<div class="server-list" id="serverList">' + list.map(serverRowHTML).join('') + '</div>';
+    html += summaryHTML(all);
+    html += groupPillsHTML(all);
+    if (list.length === 0) {
+      html += '<div class="empty"><h2>' + (lang === 'en' ? 'No matches' : '没有匹配的服务器') + '</h2><p>' + esc(searchQuery) + '</p></div>';
+    } else {
+      html += '<div class="server-list" id="serverList">' + list.map(serverRowHTML).join('') + '</div>';
+    }
+    html += sitesHTML();
   }
   view.innerHTML = html;
 }
@@ -732,6 +924,140 @@ async function loadHome() {
       + esc(e && e.message ? e.message : '') + '</p><p><a href="#/">' + t('retry') + '</a></p></div>';
     setWsStatus('off');
   }
+}
+
+/* ---------------- home: today-traffic dialog + traffic page ---------------- */
+/* 24h history cache per server (dialog + traffic page). null = fetch failed. */
+const serverHistCache = new Map();
+async function getHistoryCached(id) {
+  if (serverHistCache.has(id)) return serverHistCache.get(id);
+  let rows = null;
+  try {
+    const d = await getHistory(id, 24);
+    rows = (d || []).slice().sort((a, b) => (Number(a.timestamp) || 0) - (Number(b.timestamp) || 0));
+  } catch (_) { rows = null; }
+  serverHistCache.set(id, rows);
+  return rows;
+}
+
+async function openTrafficDialog(id) {
+  const s = serversById.get(id);
+  if (!s) return;
+  const modal = $('#trafficModal');
+  const title = $('#trafficModalTitle');
+  const body = $('#trafficModalBody');
+  if (title) title.textContent = (s.name || s.id) + ' · ' + t('trafficDialog');
+  modal.hidden = false;
+  body.innerHTML = '<div class="loading">' + t('loading') + '</div>';
+  let rows = null;
+  try { rows = await getHistoryCached(id); } catch (_) { rows = null; }
+  if (!rows) {
+    body.innerHTML = '<div class="error-box"><h2>' + t('loadFailed') + '</h2><p>' + t('retry') + '</p></div>';
+    return;
+  }
+  const today = todayTraffic(s, rows);
+  const peak = peakSpeedFromRows(rows);
+  let html = '';
+  if (today) {
+    const sinceTxt = today.since
+      ? ' <span class="info-note">' + (lang === 'en' ? '(since ' + fmtClock(today.since) + ')' : '（自 ' + fmtClock(today.since) + ' 起）') + '</span>'
+      : '';
+    html += infoRowHTML(t('todayTraffic'), '↓ ' + fmtBytes(today.down) + ' · ↑ ' + fmtBytes(today.up) + sinceTxt);
+  } else {
+    html += infoRowHTML(t('todayTraffic'), '—');
+  }
+  const peakTxt = (peak.in || peak.out)
+    ? '↓ ' + (peak.in ? fmtSpeed(peak.in.v) + '（' + fmtClock(peak.in.t) + '）' : '—')
+      + ' · ↑ ' + (peak.out ? fmtSpeed(peak.out.v) + '（' + fmtClock(peak.out.t) + '）' : '—')
+    : '—';
+  html += infoRowHTML(t('peakSpeed'), peakTxt);
+  html += '<p class="info-note" style="margin-top:10px">' + t('samplingNote') + '</p>';
+  body.innerHTML = html;
+}
+
+let trafficFilter = '';
+let trafficData = []; /* [{s, today, peak}] */
+let trafficUpdatedAt = 0;
+
+async function loadTraffic() {
+  currentRoute = { name: 'traffic', id: null };
+  trafficFilter = '';
+  if (!serversCache) {
+    $('#view').innerHTML = '<div class="loading">' + t('loading') + '</div>';
+  }
+  try {
+    const d = await getServers();
+    syncServersFromRest(d.servers || []);
+    stats = d.stats || null;
+    sysConfig = d.sysConfig || sysConfig;
+    renderTopStats();
+    const list = serverList();
+    /* One 24h history fetch per server, in parallel; a failed fetch leaves
+       that server's today/peak as null ('—' in the table). */
+    const results = await Promise.all(list.map(async (s) => {
+      const rows = await getHistoryCached(s.id);
+      return {
+        s: s,
+        today: rows ? todayTraffic(s, rows) : null,
+        peak: rows ? peakSpeedFromRows(rows) : { in: null, out: null },
+      };
+    }));
+    trafficData = results;
+    trafficUpdatedAt = Date.now();
+    renderTrafficView();
+  } catch (e) {
+    if (e && e.status === 401) return; /* apiFetch already redirected to /admin */
+    $('#view').innerHTML = '<div class="error-box"><h2>' + t('loadFailed') + '</h2><p>'
+      + esc(e && e.message ? e.message : '') + '</p><p><a href="#/traffic">' + t('retry') + '</a></p></div>';
+    setWsStatus('off');
+  }
+}
+
+function renderTrafficView() {
+  const view = $('#view');
+  const all = trafficData.slice();
+  const list = trafficFilter ? all.filter((x) => x.s.id === trafficFilter) : all;
+  list.sort((a, b) => {
+    const ta = a.today ? a.today.down + a.today.up : -1;
+    const tb = b.today ? b.today.down + b.today.up : -1;
+    return tb - ta;
+  });
+  const totalToday = all.reduce((sum, x) => sum + (x.today ? x.today.down + x.today.up : 0), 0);
+  let peakIn = null, peakOut = null;
+  all.forEach((x) => {
+    if (x.peak.in && (!peakIn || x.peak.in.v > peakIn.v)) peakIn = x.peak.in;
+    if (x.peak.out && (!peakOut || x.peak.out.v > peakOut.v)) peakOut = x.peak.out;
+  });
+  let html = '<a class="back-link" href="#/">' + t('back') + '</a>'
+    + '<div class="page-head"><span class="page-title">' + t('trafficStats') + '</span>'
+    + '<span class="page-stats">' + (lang === 'en' ? 'Updated ' : '数据更新时间 ') + fmtDateTime(trafficUpdatedAt) + '</span></div>';
+  html += '<div class="metric-grid">'
+    + metricHTML(t('todayTraffic'), fmtBytes(totalToday), '', undefined)
+    + metricHTML(t('peakSpeed') + ' ↑', peakOut ? fmtSpeed(peakOut.v) : '—', peakOut ? fmtClock(peakOut.t) : '', undefined)
+    + metricHTML(t('peakSpeed') + ' ↓', peakIn ? fmtSpeed(peakIn.v) : '—', peakIn ? fmtClock(peakIn.t) : '', undefined)
+    + '</div>';
+  html += '<div class="range-row"><select id="trafficServerFilter" class="server-switch" aria-label="' + esc(t('servers')) + '">'
+    + '<option value="">' + esc(t('all')) + '</option>'
+    + serverList().map((s) => '<option value="' + esc(s.id) + '"' + (trafficFilter === s.id ? ' selected' : '') + '>' + esc(s.name || s.id) + '</option>').join('')
+    + '</select></div>';
+  if (!list.length) {
+    html += '<div class="empty"><h2>' + t('noServers') + '</h2><p>' + t('noServersDesc') + '</p></div>';
+  } else {
+    html += '<div class="chart-card"><table class="net-table"><thead><tr><th>' + t('node') + '</th><th class="num">' + t('todayTraffic') + '</th><th class="num">' + t('up') + '</th><th class="num">' + t('down') + '</th><th class="num">' + t('peakSpeed') + ' ↑</th><th class="num">' + t('peakSpeed') + ' ↓</th></tr></thead><tbody>'
+      + list.map((x) => {
+        const s = x.s;
+        const todayTxt = x.today ? fmtBytes(x.today.down + x.today.up) : '—';
+        const upTxt = x.today ? fmtBytes(x.today.up) : '—';
+        const downTxt = x.today ? fmtBytes(x.today.down) : '—';
+        const pOut = x.peak.out ? fmtSpeed(x.peak.out.v) + '（' + fmtClock(x.peak.out.t) + '）' : '—';
+        const pIn = x.peak.in ? fmtSpeed(x.peak.in.v) + '（' + fmtClock(x.peak.in.t) + '）' : '—';
+        return '<tr data-server="' + esc(s.id) + '"><td>' + (flagHTML(s.region) ? '<span class="srv-flag">' + flagHTML(s.region) + '</span>' : '') + esc(s.name || s.id) + '</td>'
+          + '<td class="num">' + todayTxt + '</td><td class="num">' + upTxt + '</td><td class="num">' + downTxt + '</td>'
+          + '<td class="num">' + pOut + '</td><td class="num">' + pIn + '</td></tr>';
+      }).join('')
+      + '</tbody></table></div>';
+  }
+  view.innerHTML = html;
 }
 
 /* ---------------- detail ---------------- */
@@ -809,7 +1135,13 @@ async function loadDetail(id, isRestore) {
 }
 
 async function changeRange(hours) {
-  if (hours === currentHours || !currentRoute.id) return;
+  if (!currentRoute.id) return;
+  if (hours === currentHours) {
+    /* Clicking the already-active range: just clear a stale error note
+       (v9.3: the 7d note stuck because this early-return skipped the clear). */
+    if (rangeError) { rangeError = null; renderDetailView(); }
+    return;
+  }
   const prevHours = currentHours;
   currentHours = hours;
   rangeError = null;
@@ -924,7 +1256,7 @@ function readTodayBaseline(srvId) {
 function writeTodayBaseline(srvId, b) {
   try { localStorage.setItem(todayKey(srvId), JSON.stringify(b)); } catch (_) {}
 }
-function ensureTodayBaseline(srv) {
+function ensureTodayBaseline(srv, rows) {
   if (!srv || !srv.id) return null;
   let b = readTodayBaseline(srv.id);
   if (b) return b;
@@ -935,12 +1267,14 @@ function ensureTodayBaseline(srv) {
   const midnight = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
   /* Did the agent start today? If the earliest history row is after
      midnight, the agent (and its monthly counter) began today, so the
-     monthly total IS today's traffic — backfill the baseline from it. */
-  const rows = todayRows();
+     monthly total IS today's traffic — backfill the baseline from it.
+     Callers may pass that server's own rows (home dialog / traffic page);
+     otherwise the detail page's today rows are used. */
+  const histRows = rows || todayRows();
   let agentStartedToday = false;
-  if (rows.length) {
+  if (histRows.length) {
     let earliest = Infinity;
-    for (const r of rows) { const t = Number(r.timestamp) || Infinity; if (t < earliest) earliest = t; }
+    for (const r of histRows) { const t = Number(r.timestamp) || Infinity; if (t < earliest) earliest = t; }
     agentStartedToday = isFinite(earliest) && earliest >= midnight;
   }
   if (agentStartedToday) {
@@ -956,10 +1290,10 @@ function ensureTodayBaseline(srv) {
   writeTodayBaseline(srv.id, b);
   return b;
 }
-function todayTraffic(srv) {
+function todayTraffic(srv, rows) {
   const s = srv || currentServer;
   if (!s || typeof s.net_rx !== 'number' || typeof s.net_tx !== 'number') return null;
-  const b = ensureTodayBaseline(s);
+  const b = ensureTodayBaseline(s, rows);
   if (!b) return null;
   const curRx = Number(s.net_rx), curTx = Number(s.net_tx);
   /* Counters can reset (agent restart): if current is below the baseline,
@@ -979,11 +1313,12 @@ function todayTraffic(srv) {
 }
 
 /* Peak in/out speed for TODAY, from the 24h history speeds (a max, so
-   sparse sampling is fine here — unlike integrating speeds for a total). */
-function peakSpeed() {
-  const rows = todayRows();
+   sparse sampling is fine here — unlike integrating speeds for a total).
+   peakSpeed() uses the detail page's today rows; callers with their own
+   rows (home dialog / traffic page) use peakSpeedFromRows(rows). */
+function peakSpeedFromRows(rows) {
   let inPeak = null, outPeak = null;
-  for (const r of rows) {
+  for (const r of rows || []) {
     if (typeof r.net_in_speed === 'number') {
       const v = Math.max(0, Number(r.net_in_speed));
       if (!inPeak || v > inPeak.v) inPeak = { v: v, t: Number(r.timestamp) };
@@ -994,6 +1329,9 @@ function peakSpeed() {
     }
   }
   return { in: inPeak, out: outPeak };
+}
+function peakSpeed() {
+  return peakSpeedFromRows(todayRows());
 }
 
 /* Downsample sorted rows to at most maxPts, keeping the last row (so the
@@ -1383,6 +1721,12 @@ $('#searchInput').addEventListener('input', (e) => {
   if (currentRoute.name === 'home' && serversCache) renderHomeView();
 });
 $('#view').addEventListener('click', (e) => {
+  /* the traffic button lives inside the clickable server card: it must win
+     over the row navigation below, or the dialog never opens. */
+  const tg = e.target.closest('[data-traffic]');
+  if (tg) { openTrafficDialog(tg.getAttribute('data-traffic')); return; }
+  const gp = e.target.closest('[data-group]');
+  if (gp) { groupFilter = gp.getAttribute('data-group') || ''; renderHomeView(); return; }
   const row = e.target.closest('[data-server]');
   if (row) { location.hash = '#/server/' + encodeURIComponent(row.getAttribute('data-server')); return; }
   const rb = e.target.closest('[data-hours]');
@@ -1393,11 +1737,19 @@ $('#view').addEventListener('click', (e) => {
 $('#view').addEventListener('change', (e) => {
   const sel = e.target.closest ? e.target.closest('#serverSwitch') : null;
   if (sel && sel.value) location.hash = '#/server/' + encodeURIComponent(sel.value);
+  const tf = e.target.closest ? e.target.closest('#trafficServerFilter') : null;
+  if (tf) { trafficFilter = tf.value || ''; renderTrafficView(); }
 });
 $('#view').addEventListener('keydown', (e) => {
   if (e.key !== 'Enter') return;
+  /* Enter on the traffic button fires its click; do not also navigate. */
+  if (e.target.closest && e.target.closest('[data-traffic]')) return;
   const row = e.target.closest('[data-server]');
   if (row) location.hash = '#/server/' + encodeURIComponent(row.getAttribute('data-server'));
+});
+$('#trafficModalClose').addEventListener('click', () => { $('#trafficModal').hidden = true; });
+$('#trafficModal').addEventListener('click', (e) => {
+  if (e.target === $('#trafficModal')) $('#trafficModal').hidden = true;
 });
 window.addEventListener('hashchange', route);
 window.addEventListener('resize', () => {
