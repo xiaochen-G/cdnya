@@ -79,7 +79,7 @@ const I18N = {
     noServers: '暂无服务器', noServersDesc: '还没有接入任何服务器，去管理后台添加一台吧。',
     notFound: '服务器不存在', notFoundDesc: '该服务器可能已被删除或链接有误。',
     loading: '加载中…', loadFailed: '加载失败', retry: '重试',
-    wsOn: '实时连接正常', wsOff: '实时连接已断开', wsConnecting: '正在连接…',
+    wsOn: '实时连接正常', wsOff: '实时连接已断开，点击重连', wsConnecting: '正在连接…',
     wsPaused: '实时连接已暂停', wsTimeoutTitle: '实时连接已暂停',
     wsTimeoutDesc: '已达到后台设置的实时连接时长上限。是否继续保持实时更新？',
     resume: '继续连接', stop: '不再连接',
@@ -98,7 +98,7 @@ const I18N = {
     noServers: 'No servers yet', noServersDesc: 'No server has been added. Add one in the admin panel.',
     notFound: 'Server not found', notFoundDesc: 'It may have been deleted or the link is wrong.',
     loading: 'Loading…', loadFailed: 'Failed to load', retry: 'Retry',
-    wsOn: 'Live connection OK', wsOff: 'Live connection lost', wsConnecting: 'Connecting…',
+    wsOn: 'Live connection OK', wsOff: 'Live connection lost — tap to reconnect', wsConnecting: 'Connecting…',
     wsPaused: 'Live connection paused', wsTimeoutTitle: 'Live connection paused',
     wsTimeoutDesc: 'The admin-configured live connection time limit was reached. Keep the live updates on?',
     resume: 'Resume', stop: 'Stop',
@@ -362,7 +362,7 @@ let wsMode = null;              /* 'home' | 'detail' */
 let wsConnected = false;
 let wsRetryCount = 0;
 let wsRetryTimer = null;
-const WS_MAX_RETRY = 10;
+const WS_MAX_RETRY = 100000; /* effectively unlimited: phones drop in/out of coverage, keep retrying */
 const WS_MAX_DELAY = 30000;
 let wsStartedAt = 0;
 let wsTimeoutTimer = null;
@@ -514,6 +514,22 @@ $('#wsStopBtn').addEventListener('click', () => {
   wsStoppedByUser = true;
 });
 
+/* footer live-status pill: tap to reconnect when the live link drops */
+(function () {
+  const pill = $('#wsText');
+  if (!pill) return;
+  const reconnect = () => {
+    if (wsConnected) return;
+    wsStoppedByUser = false;
+    wsTimeoutAsked = false;
+    wsRetryCount = 0;
+    refreshCurrentPage(true);
+  };
+  pill.addEventListener('click', reconnect);
+  const dot = $('#wsDot');
+  if (dot) dot.addEventListener('click', reconnect);
+})();
+
 /* one REST refetch for the current page, then reconnect WS */
 function refreshCurrentPage(isVisibilityRestore) {
   if (currentRoute.name === 'home') {
@@ -582,17 +598,25 @@ function serverRowHTML(s) {
   const memPct = (Number(s.ram_total) || 0) ? clamp((Number(s.ram_used) || 0) / Number(s.ram_total) * 100, 0, 100) : 0;
   const diskPct = (Number(s.disk_total) || 0) ? clamp((Number(s.disk_used) || 0) / Number(s.disk_total) * 100, 0, 100) : 0;
   const sub = [s.os, s.region, (s.cpu_cores ? s.cpu_cores + (lang === 'en' ? ' cores' : ' 核') : '')].filter(Boolean).join(' · ');
+  const uptime = on ? fmtUptime(s.boot_time) : t('offline');
   return '<div class="server-row" data-server="' + esc(s.id) + '" role="link" tabindex="0">'
+    + '<div class="srv-head">'
     + '<span class="dot ' + (on ? 'on' : 'off') + '"></span>'
     + '<div class="srv-cell"><div class="srv-name">' + esc(s.name || s.id) + '</div>'
     + (sub ? '<div class="srv-sub">' + esc(sub) + '</div>' : '') + '</div>'
-    + '<div class="mini mini-cpu"><div class="bar-label"><span>CPU</span><b class="num">' + cpuPct.toFixed(1) + '%</b></div>'
+    + '<span class="srv-uptime' + (on ? '' : ' off') + '">' + esc(uptime) + '</span>'
+    + '<span class="srv-chev">›</span>'
+    + '</div>'
+    + '<div class="srv-metrics">'
+    + '<div class="mini"><div class="bar-label"><span>CPU</span><b class="num">' + cpuPct.toFixed(1) + '%</b></div>'
     + '<div class="bar"><i class="' + barClass(cpuPct) + '" style="width:' + cpuPct.toFixed(1) + '%"></i></div></div>'
-    + '<div class="mini mini-mem"><div class="bar-label"><span>' + t('memory') + '</span><b class="num">' + memPct.toFixed(1) + '%</b></div>'
+    + '<div class="mini"><div class="bar-label"><span>' + t('memory') + '</span><b class="num">' + memPct.toFixed(1) + '%</b></div>'
     + '<div class="bar"><i class="' + barClass(memPct) + '" style="width:' + memPct.toFixed(1) + '%"></i></div></div>'
-    + '<div class="cell-disk"><span class="cell-label">' + t('disk') + '</span><span class="cell-value num">' + fmtMB(s.disk_used) + ' / ' + fmtMB(s.disk_total) + '</span></div>'
-    + '<div class="cell-net"><span class="cell-label">' + t('network') + '</span><span class="speed"><span class="down">↓ ' + fmtSpeed(s.net_in_speed) + '</span> <span class="up">↑ ' + fmtSpeed(s.net_out_speed) + '</span></span></div>'
-    + '<div class="cell-uptime"><span class="cell-label">' + t('uptime') + '</span><span class="cell-value uptime ' + (on ? '' : 'off') + '">' + (on ? fmtUptime(s.boot_time) : t('offline')) + '</span></div>'
+    + '<div class="mini"><div class="bar-label"><span>' + t('disk') + '</span><b class="num">' + fmtMB(s.disk_used) + ' / ' + fmtMB(s.disk_total) + '</b></div>'
+    + '<div class="bar"><i class="' + barClass(diskPct) + '" style="width:' + diskPct.toFixed(1) + '%"></i></div></div>'
+    + '<div class="mini mini-net"><div class="bar-label"><span>' + t('network') + '</span></div>'
+    + '<div class="speed"><span class="down">↓ ' + fmtSpeed(s.net_in_speed) + '</span> <span class="up">↑ ' + fmtSpeed(s.net_out_speed) + '</span></div></div>'
+    + '</div>'
     + '</div>';
 }
 
@@ -601,8 +625,10 @@ function renderHomeView() {
   const all = serverList();
   const q = searchQuery.trim().toLowerCase();
   const list = q ? all.filter((s) => String(s.name || '').toLowerCase().includes(q)) : all;
-  let html = '<h1>' + esc(siteConfig ? (siteConfig.site_title || 'Server Monitor') : 'Server Monitor') + '</h1>'
-    + '<p class="sub">' + esc(String(stats ? stats.total : all.length)) + ' ' + t('servers') + '</p>';
+  const total = stats ? Number(stats.total) || 0 : all.length;
+  const on = stats ? Number(stats.online) || 0 : all.filter(isOnline).length;
+  let html = '<div class="page-head"><span class="page-title">' + t('servers') + '</span>'
+    + '<span class="page-stats"><b class="num">' + on + '</b> ' + (lang === 'en' ? 'online / ' + total + ' total' : '在线 / 共 ' + total + ' 台') + '</span></div>';
   if (!serversCache) {
     html += '<div class="loading">' + t('loading') + '</div>';
   } else if (all.length === 0) {

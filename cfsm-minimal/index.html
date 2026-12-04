@@ -5,14 +5,14 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="apiBase" content="https://cf-server-monitor.cfdns-seek.workers.dev">
 <title>Server Monitor</title>
-<link rel="stylesheet" href="assets/app.css?v=2">
+<link rel="stylesheet" href="assets/app.css?v=3">
 </head>
 <body>
 <div id="app" class="app">
   <header class="topbar">
     <a class="brand" href="#/" id="brand">Server Monitor</a>
     <div class="top-right">
-      <span class="top-stats" id="topStats"></span>
+      <span class="top-stats" id="topStats" hidden></span>
       <input class="search" id="searchInput" type="search" placeholder="搜索服务器…" autocomplete="off" hidden>
       <button class="icon-btn" id="themeToggle" type="button" title="切换深色 / 浅色">◐</button>
       <a class="admin-link" id="adminLink" href="/admin#/admin">管理</a>
@@ -41,6 +41,6 @@
   </div>
 </div>
 
-<script src="assets/app.js?v=2"></script>
+<script src="assets/app.js?v=3"></script>
 </body>
 </html>

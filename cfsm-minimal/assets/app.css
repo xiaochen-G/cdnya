@@ -138,40 +138,64 @@ button { font: inherit; color: inherit; }
 
 /* ---- view ---- */
 .view { padding-top: 20px; }
-.view h1 { font-size: 17px; font-weight: 650; margin: 0 0 4px; }
-.view .sub { color: var(--muted); font-size: 13px; margin: 0 0 18px; }
+.page-head {
+  display: flex; align-items: baseline; justify-content: space-between; gap: 12px;
+  margin: 0 0 16px;
+}
+.page-title { font-size: 17px; font-weight: 650; }
+.page-stats {
+  color: var(--muted); font-size: 13px; white-space: nowrap;
+  background: var(--chip); border-radius: 999px; padding: 4px 11px;
+}
+.page-stats b { color: var(--accent); font-weight: 650; }
 
 /* ---- server rows ---- */
-.server-list { display: flex; flex-direction: column; gap: 10px; }
+.server-list { display: flex; flex-direction: column; gap: 12px; }
 .server-row {
-  display: grid;
-  grid-template-columns: 10px minmax(140px, 1.4fr) repeat(2, minmax(110px, 1fr)) minmax(90px, 0.7fr) minmax(120px, 0.9fr) minmax(80px, 0.6fr);
-  align-items: center;
-  gap: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
   background: var(--card);
   border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 13px 16px;
+  border-radius: 14px;
+  padding: 16px 18px 14px;
   cursor: pointer;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
 }
-.server-row:hover { background: var(--hover); }
+.server-row:hover { background: var(--hover); box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06); }
+.srv-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+.srv-head .dot { margin-top: 7px; width: 9px; height: 9px; }
+.srv-cell { flex: 1; min-width: 0; }
+.srv-uptime { color: var(--muted); font-size: 12px; white-space: nowrap; margin-top: 3px; }
+.srv-uptime.off { color: var(--danger); }
+.srv-chev { color: var(--faint); font-size: 20px; line-height: 1; margin-top: 1px; }
+.srv-metrics {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 14px 18px;
+}
 .dot {
   width: 8px; height: 8px; border-radius: 50%;
   background: var(--faint);
   flex: none;
 }
-.dot.on { background: var(--accent); }
-.dot.off { background: var(--danger); }
-.srv-name { font-weight: 600; font-size: 14.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.srv-sub { color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dot.on { background: var(--accent); box-shadow: 0 0 0 3px rgba(47, 125, 79, 0.15); }
+.dot.off { background: var(--danger); box-shadow: 0 0 0 3px rgba(192, 57, 43, 0.12); }
+.srv-name { font-weight: 650; font-size: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.srv-sub { color: var(--muted); font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: 2px; }
 .mini { min-width: 0; }
 .mini .bar-label {
-  display: flex; justify-content: space-between;
-  font-size: 12px; color: var(--muted); margin-bottom: 4px;
+  display: flex; justify-content: space-between; align-items: baseline;
+  font-size: 12px; color: var(--muted); margin-bottom: 6px;
 }
-.mini .bar-label b { color: var(--text); font-weight: 600; }
-.bar { height: 4px; background: var(--bar-bg); border-radius: 2px; overflow: hidden; }
-.bar > i { display: block; height: 100%; background: var(--bar-fill); border-radius: 2px; }
+.mini .bar-label b { color: var(--text); font-weight: 650; font-size: 13px; }
+.mini-net .speed { font-size: 13.5px; margin-top: 2px; }
+.bar { height: 6px; background: var(--bar-bg); border-radius: 3px; overflow: hidden; }
+.bar > i { display: block; height: 100%; background: var(--bar-fill); border-radius: 3px; }
 .bar > i.warn { background: var(--bar-fill-warn); }
 .bar > i.bad { background: var(--bar-fill-bad); }
 .cell-label { font-size: 11px; color: var(--faint); display: block; }
@@ -198,7 +222,7 @@ button { font: inherit; color: inherit; }
 .back-link { font-size: 13px; color: var(--muted); display: inline-block; margin-bottom: 12px; }
 .back-link:hover { color: var(--text); }
 .detail-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; margin-bottom: 4px; }
-.detail-head h1 { margin: 0; }
+.detail-head h1 { margin: 0; font-size: 17px; font-weight: 650; }
 .status-text { font-size: 13px; }
 .status-text.on { color: var(--accent); }
 .status-text.off { color: var(--danger); }
@@ -275,11 +299,13 @@ button { font: inherit; color: inherit; }
   background: var(--faint);
   margin-left: auto;
   flex: none;
+  cursor: pointer;
 }
 .ws-dot.on { background: var(--accent); }
 .ws-dot.off { background: var(--danger); }
 .ws-dot.idle { background: var(--bar-fill-warn); }
-.ws-text { color: var(--faint); }
+.ws-text { color: var(--faint); cursor: pointer; }
+.ws-text:hover { color: var(--text); }
 
 /* ---- turnstile + modal ---- */
 .turnstile-box {
@@ -321,26 +347,16 @@ button { font: inherit; color: inherit; }
 /* ---- responsive ---- */
 @media (max-width: 860px) {
   .metric-grid { grid-template-columns: repeat(2, 1fr); }
-  .server-row {
-    grid-template-columns: 10px minmax(120px, 1.4fr) minmax(110px, 1fr) minmax(90px, 0.7fr);
-    grid-template-areas:
-      "dot name name name"
-      "dot cpu mem disk"
-      "dot net net uptime";
-    row-gap: 8px;
-  }
-  .server-row .dot { grid-area: dot; }
-  .server-row .srv-cell { grid-area: name; }
-  .server-row .mini-cpu { grid-area: cpu; }
-  .server-row .mini-mem { grid-area: mem; }
-  .server-row .cell-disk { grid-area: disk; }
-  .server-row .cell-net { grid-area: net; }
-  .server-row .cell-uptime { grid-area: uptime; }
+  .srv-metrics { grid-template-columns: repeat(2, 1fr); }
   .search { width: 140px; }
 }
 @media (max-width: 520px) {
   .app { padding: 0 14px 32px; }
-  .top-stats { display: none; }
-  .search { width: 120px; }
-  .server-row { grid-template-columns: 10px 1fr; grid-template-areas: "dot name" "dot cpu" "dot mem" "dot disk" "dot net" "dot uptime"; }
+  .topbar { padding: 18px 0 12px; }
+  .brand { font-size: 17px; }
+  .search { width: 100%; order: 10; }
+  .top-right { width: 100%; }
+  .server-row { padding: 14px 14px 12px; border-radius: 12px; }
+  .srv-metrics { gap: 12px 14px; }
+  .srv-name { font-size: 15.5px; }
 }
