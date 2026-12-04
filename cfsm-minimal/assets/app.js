@@ -104,6 +104,9 @@ const I18N = {
     inSpeed: '入站', outSpeed: '出站', readSpeed: '读', writeSpeed: '写',
     diskIo: '磁盘 IO', tcpConn: 'TCP 连接', udpConn: 'UDP 连接',
     agentVersion: '探针版本', bootTime: '启动时间', lastUpdate: '上次上报',
+    sysInfo: '系统信息', netStats: '流量统计', todayTraffic: '今日流量',
+    peakSpeed: '峰值速度', switchServer: '切换服务器', connections: '连接数',
+    ping: 'Ping', realtime: '实时', used: '已用', limit: '限额', monthly: '月度',
   },
   en: {
     search: 'Search servers…', admin: 'Admin', online: 'Online', offline: 'Offline',
@@ -123,6 +126,9 @@ const I18N = {
     inSpeed: 'In', outSpeed: 'Out', readSpeed: 'Read', writeSpeed: 'Write',
     diskIo: 'Disk IO', tcpConn: 'TCP conn', udpConn: 'UDP conn',
     agentVersion: 'Agent version', bootTime: 'Boot time', lastUpdate: 'Last update',
+    sysInfo: 'System info', netStats: 'Traffic stats', todayTraffic: "Today's traffic",
+    peakSpeed: 'Peak speed', switchServer: 'Switch server', connections: 'Connections',
+    ping: 'Ping', realtime: 'Live', used: 'Used', limit: 'Limit', monthly: 'Monthly',
   },
 };
 let lang = 'zh';
@@ -328,7 +334,7 @@ let sysConfig = null;
 let currentRoute = { name: 'home', id: null };
 let currentServer = null;      /* detail page server object */
 let currentHistory = [];       /* detail page history rows (sorted by timestamp asc) */
-let currentHours = 0.167;
+let currentHours = 1; /* default range: 实时 (1h) */
 let detailNotFound = false;
 
 function upsertServer(patch) {
@@ -574,7 +580,10 @@ function appendLiveSample(patch, ts) {
   const windowMs = currentHours * 3600 * 1000;
   const cutoff = Date.now() - windowMs;
   while (currentHistory.length > 2 && currentHistory[0].timestamp < cutoff) currentHistory.shift();
-  if (currentHistory.length > 900) currentHistory.splice(0, currentHistory.length - 900);
+  /* keep enough rows for the current range (1 row/min); 30d is ~43200 rows.
+     The old fixed 900 cap would truncate a 30d history to its last 15h. */
+  const maxRows = Math.max(900, Math.ceil(currentHours * 60) + 60);
+  if (currentHistory.length > maxRows) currentHistory.splice(0, currentHistory.length - maxRows);
 }
 
 /* ---------------- router ---------------- */
@@ -704,16 +713,26 @@ async function loadHome() {
 }
 
 /* ---------------- detail ---------------- */
+/* time ranges: 实时 (1h, default), 4h, 1d, 7d, 30d.
+   30d pulls up to ~43200 history rows (1/min); drawDetailCharts downsamples
+   before drawing so no line exceeds ~600 points. */
 const RANGES = [
-  { label: '10分钟', en: '10m', hours: 0.167 },
-  { label: '30分钟', en: '30m', hours: 0.5 },
-  { label: '1小时', en: '1h', hours: 1 },
-  { label: '6小时', en: '6h', hours: 6 },
-  { label: '12小时', en: '12h', hours: 12 },
-  { label: '24小时', en: '24h', hours: 24 },
+  { label: '实时', en: 'Live', hours: 1 },
+  { label: '4小时', en: '4h', hours: 4 },
+  { label: '1天', en: '24h', hours: 24 },
   { label: '7天', en: '7d', hours: 168 },
+  { label: '30天', en: '30d', hours: 720 },
 ];
 function rangeLabel(r) { return lang === 'en' ? r.en : r.label; }
+
+/* detail chart view: 'load' (6 charts) | 'ping' (ping latency chart) */
+let detailView = 'load';
+function changeView(v) {
+  if (v !== 'load' && v !== 'ping') return;
+  if (v === detailView) return;
+  detailView = v;
+  if (currentRoute.name === 'detail' && currentServer) renderDetailView();
+}
 
 async function loadDetail(id, isRestore) {
   const token = id;
@@ -730,6 +749,14 @@ async function loadDetail(id, isRestore) {
     currentHistory = (hist || []).slice().sort((a, b) => (Number(a.timestamp) || 0) - (Number(b.timestamp) || 0));
     renderDetailView();
     connectWS('detail');
+    /* populate the server switcher with all servers (non-blocking);
+       re-render once when the list arrives so the <select> fills in. */
+    if (!serversCache) {
+      getServers().then((d) => {
+        syncServersFromRest(d.servers || []);
+        if (currentRoute.name === 'detail' && currentRoute.id === token) renderDetailView();
+      }).catch(() => {});
+    }
   } catch (e) {
     if (currentRoute.name !== 'detail' || currentRoute.id !== token) return;
     if (e && e.status === 401) return;
@@ -779,6 +806,121 @@ function hasDiskIo(s) {
   return ['read_bps', 'write_bps', 'read_iops', 'write_iops', 'await_ms', 'util'].some((k) => Number(d[k]) > 0);
 }
 
+function fmtClockSec(ts) {
+  const d = new Date(Number(ts) || 0);
+  const p = (n) => String(n).padStart(2, '0');
+  return p(d.getHours()) + ':' + p(d.getMinutes()) + ':' + p(d.getSeconds());
+}
+
+/* group + tags as badge texts (non-empty only) */
+function tagBadges(s) {
+  const badges = [];
+  const g = String(s.server_group || '').trim();
+  if (g) badges.push(g);
+  String(s.tags || '').split(',').forEach((x) => { const v = x.trim(); if (v) badges.push(v); });
+  return badges;
+}
+
+/* compact label:value info row (system info / network detail cards) */
+function infoRowHTML(label, value) {
+  return '<div class="info-row"><span class="info-label">' + label + '</span><span class="info-value num">' + value + '</span></div>';
+}
+
+/* Today traffic from cumulative net_rx/net_tx in history rows.
+   Baseline = first row at/after local-midnight. If history does not reach
+   back to midnight (earliest row is after 00:00), use the earliest row as
+   the baseline and note "since HH:MM" (the figure only covers from then). */
+function todayTraffic() {
+  const rows = (currentHistory || []).slice().sort((a, b) => (Number(a.timestamp) || 0) - (Number(b.timestamp) || 0));
+  if (!rows.length) return null;
+  const now = new Date();
+  const midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  let first = null;
+  for (const r of rows) {
+    if (typeof r.net_rx === 'number' && typeof r.net_tx === 'number') { first = r; break; }
+  }
+  if (!first) return null;
+  let base = null;
+  let sinceTs = null;
+  if (Number(first.timestamp) > midnight) {
+    base = first;
+    sinceTs = Number(first.timestamp);
+  } else {
+    for (const r of rows) {
+      if (Number(r.timestamp) >= midnight && typeof r.net_rx === 'number' && typeof r.net_tx === 'number') { base = r; break; }
+    }
+    if (!base) { base = first; sinceTs = Number(first.timestamp); }
+  }
+  const last = rows[rows.length - 1];
+  if (typeof last.net_rx !== 'number' || typeof last.net_tx !== 'number') return null;
+  return {
+    down: Math.max(0, Number(last.net_rx) - Number(base.net_rx)),
+    up: Math.max(0, Number(last.net_tx) - Number(base.net_tx)),
+    since: sinceTs,
+  };
+}
+
+/* Peak in/out speed within the current history range, with the time it occurred. */
+function peakSpeed() {
+  const rows = currentHistory || [];
+  let inPeak = null, outPeak = null;
+  for (const r of rows) {
+    if (typeof r.net_in_speed === 'number') {
+      const v = Math.max(0, Number(r.net_in_speed));
+      if (!inPeak || v > inPeak.v) inPeak = { v: v, t: Number(r.timestamp) };
+    }
+    if (typeof r.net_out_speed === 'number') {
+      const v = Math.max(0, Number(r.net_out_speed));
+      if (!outPeak || v > outPeak.v) outPeak = { v: v, t: Number(r.timestamp) };
+    }
+  }
+  return { in: inPeak, out: outPeak };
+}
+
+/* Downsample sorted rows to at most maxPts, keeping the last row (so the
+   line always reaches "now"). Used before drawing; 30d is ~43200 rows. */
+function downsampleRows(rows, maxPts) {
+  if (!rows || rows.length <= maxPts) return rows || [];
+  const step = Math.ceil(rows.length / maxPts);
+  const out = [];
+  for (let i = 0; i < rows.length; i += step) out.push(rows[i]);
+  const last = rows[rows.length - 1];
+  if (out[out.length - 1] !== last) out.push(last);
+  return out;
+}
+
+/* Ping chart lines: the server's own 3-net latency + BGP + custom nodes.
+   Line colors reuse the theme palette where possible; each line needs its own. */
+const PING_COLORS = ['#2f7d4f', '#7a9cc6', '#b7791f', '#8e6cc8', '#2a9d8f', '#c0392b', '#e67e22', '#7f8c8d'];
+function pingTargets() {
+  const cfg = siteConfig || {};
+  const list = [
+    { key: 'ct', name: cfg.custom_ct_name || '电信' },
+    { key: 'cu', name: cfg.custom_cu_name || '联通' },
+    { key: 'cm', name: cfg.custom_cm_name || '移动' },
+    { key: 'bd', name: cfg.custom_bd_name || 'BGP' },
+  ];
+  [1, 2, 3, 4].forEach((n) => list.push({ key: 'node_' + n, name: cfg['node_' + n + '_name'] || ('Node ' + n) }));
+  return list.map((tg, i) => Object.assign({ color: PING_COLORS[i % PING_COLORS.length] }, tg));
+}
+/* Ping series with data only: {key, name, color, points, latestLoss}.
+   latestLoss: number (%), 'timeout', or undefined (no loss data). */
+function getPingSeries() {
+  const rows = (currentHistory || []).slice().sort((a, b) => (Number(a.timestamp) || 0) - (Number(b.timestamp) || 0));
+  const sampled = downsampleRows(rows, 600);
+  return pingTargets().map((tg) => {
+    const pts = sampled.filter((r) => typeof r['ping_' + tg.key] === 'number')
+      .map((r) => ({ t: Number(r.timestamp), v: Number(r['ping_' + tg.key]) }));
+    let latestLoss;
+    for (let i = rows.length - 1; i >= 0; i--) {
+      const lv = rows[i]['loss_' + tg.key];
+      if (typeof lv === 'number') { latestLoss = lv; break; }
+      if (lv === null) { latestLoss = 'timeout'; break; }
+    }
+    return { key: tg.key, name: tg.name, color: tg.color, points: pts, latestLoss: latestLoss };
+  }).filter((s) => s.points.length > 0);
+}
+
 function renderDetailView() {
   const view = $('#view');
   if (detailNotFound || !currentServer) {
@@ -793,10 +935,18 @@ function renderDetailView() {
   const swapPct = (Number(s.swap_total) || 0) ? clamp((Number(s.swap_used) || 0) / Number(s.swap_total) * 100, 0, 100) : 0;
   const diskPct = (Number(s.disk_total) || 0) ? clamp((Number(s.disk_used) || 0) / Number(s.disk_total) * 100, 0, 100) : 0;
   const gpus = gpuList(s);
+  const badges = tagBadges(s);
+  const badgeHTML = badges.map((b) => '<span class="tag-badge">' + esc(b) + '</span>').join('');
+  const switchOpts = serverList().map((sv) =>
+    '<option value="' + esc(sv.id) + '"' + (sv.id === s.id ? ' selected' : '') + '>' + esc(sv.name || sv.id) + '</option>'
+  ).join('');
+  const switchHTML = '<span class="detail-switch"><span class="switch-label">' + t('switchServer') + '</span>'
+    + '<select id="serverSwitch" class="server-switch" aria-label="' + esc(t('switchServer')) + '">' + switchOpts + '</select></span>';
 
   let html = '<a class="back-link" href="#/">' + t('back') + '</a>'
-    + '<div class="detail-head"><h1>' + (flagHTML(s.region) ? '<span class="srv-flag">' + flagHTML(s.region) + '</span>' : '') + esc(s.name || s.id) + '</h1>'
-    + '<span class="status-text ' + (on ? 'on' : 'off') + '">● ' + (on ? t('online') : t('offline')) + '</span></div>'
+    + '<div class="detail-head"><h1>' + (flagHTML(s.region) ? '<span class="srv-flag">' + flagHTML(s.region) + '</span>' : '') + esc(s.name || s.id) + (badgeHTML ? ' ' + badgeHTML : '') + '</h1>'
+    + '<span class="status-text ' + (on ? 'on' : 'off') + '">● ' + (on ? t('online') : t('offline')) + '</span>'
+    + switchHTML + '</div>'
     + '<p class="sub">' + esc([s.os, s.arch].filter(Boolean).join(' · '))
     + (s.cpu_info ? ' · ' + esc(s.cpu_info) : '') + (s.cpu_cores ? ' · ' + s.cpu_cores + (lang === 'en' ? ' cores' : ' 核') : '') + '</p>';
 
@@ -811,14 +961,81 @@ function renderDetailView() {
     + metricHTML(t('uptime'), on ? fmtUptime(s.boot_time) : t('offline'), s.agent_version ? t('agentVersion') + ' ' + esc(s.agent_version) : '', undefined)
     + '</div>';
 
+  /* ---- 系统信息 (after metric-grid, before charts) ---- */
+  const cpuText = [s.cpu_info, s.cpu_cores ? s.cpu_cores + (lang === 'en' ? ' cores' : ' 核') : ''].filter(Boolean).join(' · ') || '—';
+  const sysRows = [
+    infoRowHTML('CPU', esc(cpuText)),
+    infoRowHTML(t('arch'), esc(s.arch || '—')),
+    infoRowHTML(t('os'), esc(s.os || '—')),
+    infoRowHTML(t('kernel'), esc(s.kernel_version || '—')),
+    infoRowHTML(t('agentVersion'), esc(s.agent_version || '—')),
+  ];
+  if (gpus.length) {
+    sysRows.push(infoRowHTML(t('gpu'), esc(gpus.map((g) => g.name || ('GPU ' + g.id)).join(' · '))));
+  }
+  html += '<div class="chart-card"><h3>' + t('sysInfo') + '</h3>' + sysRows.join('') + '</div>';
+
+  /* ---- 流量统计 (after 系统信息) ---- */
+  const today = todayTraffic();
+  const peak = peakSpeed();
+  const monthlyDown = Number(s.net_rx_monthly) || 0;
+  const monthlyUp = Number(s.net_tx_monthly) || 0;
+  const monthlyTotal = monthlyDown + monthlyUp;
+  const limit = Number(s.traffic_limit) || 0;
+  let netHTML = '<div class="chart-card"><h3>' + t('netStats') + '</h3>';
+  if (today) {
+    const sinceTxt = today.since
+      ? ' <span class="info-note">' + (lang === 'en' ? '(since ' + fmtClock(today.since) + ')' : '（自 ' + fmtClock(today.since) + ' 起）') + '</span>'
+      : '';
+    netHTML += infoRowHTML(t('todayTraffic'), '↓ ' + fmtBytes(today.down) + ' · ↑ ' + fmtBytes(today.up) + sinceTxt);
+  } else {
+    netHTML += infoRowHTML(t('todayTraffic'), '—');
+  }
+  const peakTxt = (peak.in || peak.out)
+    ? '↓ ' + (peak.in ? fmtSpeed(peak.in.v) + '（' + fmtClock(peak.in.t) + '）' : '—')
+      + ' · ↑ ' + (peak.out ? fmtSpeed(peak.out.v) + '（' + fmtClock(peak.out.t) + '）' : '—')
+    : '—';
+  netHTML += infoRowHTML(t('peakSpeed'), peakTxt);
+  netHTML += infoRowHTML(t('totalTraffic'), '↓ ' + fmtBytes(monthlyDown) + ' · ↑ ' + fmtBytes(monthlyUp));
+  if (limit > 0) {
+    const pct = clamp(monthlyTotal / limit * 100, 0, 100);
+    netHTML += '<div class="net-bar"><div class="bar"><i class="' + barClass(pct) + '" style="width:' + pct.toFixed(1) + '%"></i></div>'
+      + '<div class="net-bar-sub">' + t('used') + ' ' + fmtBytes(monthlyTotal) + ' / ' + t('limit') + ' ' + fmtBytes(limit) + '</div></div>';
+  }
+  netHTML += infoRowHTML(t('lastUpdate'), s.last_updated ? fmtClockSec(s.last_updated) : '—');
+  netHTML += '</div>';
+  html += netHTML;
+
   html += '<div class="range-row">' + RANGES.map((r) =>
     '<button type="button" class="range-btn' + (r.hours === currentHours ? ' active' : '') + '" data-hours="' + r.hours + '">' + rangeLabel(r) + '</button>'
   ).join('') + '</div>';
 
-  html += '<div class="chart-card"><h3>CPU</h3><p class="chart-sub">' + rangeLabel(RANGES.find((r) => r.hours === currentHours) || RANGES[0]) + '</p><canvas id="chartCpu" height="150"></canvas></div>';
-  html += '<div class="chart-card"><h3>' + t('memory') + '</h3><p class="chart-sub">' + rangeLabel(RANGES.find((r) => r.hours === currentHours) || RANGES[0]) + '</p><canvas id="chartMem" height="150"></canvas></div>';
-  html += '<div class="chart-card"><h3>' + t('network') + '</h3><p class="chart-sub">' + rangeLabel(RANGES.find((r) => r.hours === currentHours) || RANGES[0]) + '</p><canvas id="chartNet" height="150"></canvas>'
-    + '<div class="chart-legend"><span><i class="legend-swatch" style="background:#2f7d4f"></i>' + t('inSpeed') + '</span><span><i class="legend-swatch" style="background:#7a9cc6"></i>' + t('outSpeed') + '</span></div></div>';
+  /* view switch: 负载 / Ping (below the time-range row, above the charts) */
+  html += '<div class="range-row">'
+    + '<button type="button" class="range-btn' + (detailView === 'load' ? ' active' : '') + '" data-view="load">' + t('load') + '</button>'
+    + '<button type="button" class="range-btn' + (detailView === 'ping' ? ' active' : '') + '" data-view="ping">' + t('ping') + '</button>'
+    + '</div>';
+
+  const rangeTxt = rangeLabel(RANGES.find((r) => r.hours === currentHours) || RANGES[0]);
+  const swapSub = (Number(s.swap_total) || 0) ? swapPct.toFixed(1) + '%' : '—';
+  if (detailView === 'ping') {
+    const pingSeries = getPingSeries();
+    const legendHTML = pingSeries.map((ps) => {
+      const lossTxt = ps.latestLoss === undefined ? '' : ps.latestLoss === 'timeout' ? ' ' + t('timeout') : ' ' + Number(ps.latestLoss).toFixed(1) + '%';
+      return '<span><i class="legend-swatch" style="background:' + ps.color + '"></i>' + esc(ps.name) + esc(lossTxt) + '</span>';
+    }).join('');
+    html += '<div class="chart-card"><h3>' + t('ping') + '</h3><p class="chart-sub">' + rangeTxt + ' · ms</p><canvas id="chartPing" height="150"></canvas>'
+      + (legendHTML ? '<div class="chart-legend">' + legendHTML + '</div>' : '') + '</div>';
+  } else {
+    html += '<div class="chart-card"><h3>CPU</h3><p class="chart-sub">' + rangeTxt + '</p><canvas id="chartCpu" height="150"></canvas></div>';
+    html += '<div class="chart-card"><h3>' + t('memory') + '</h3><p class="chart-sub">' + rangeTxt + ' · ' + t('swap') + ' ' + swapSub + '</p><canvas id="chartMem" height="150"></canvas></div>';
+    html += '<div class="chart-card"><h3>' + t('network') + '</h3><p class="chart-sub">' + rangeTxt + '</p><canvas id="chartNet" height="150"></canvas>'
+      + '<div class="chart-legend"><span><i class="legend-swatch" style="background:#2f7d4f"></i>' + t('inSpeed') + '</span><span><i class="legend-swatch" style="background:#7a9cc6"></i>' + t('outSpeed') + '</span></div></div>';
+    html += '<div class="chart-card"><h3>' + t('disk') + '</h3><p class="chart-sub">' + rangeTxt + '</p><canvas id="chartDisk" height="150"></canvas></div>';
+    html += '<div class="chart-card"><h3>' + t('connections') + '</h3><p class="chart-sub">' + rangeTxt + '</p><canvas id="chartConn" height="150"></canvas>'
+      + '<div class="chart-legend"><span><i class="legend-swatch" style="background:#2f7d4f"></i>TCP</span><span><i class="legend-swatch" style="background:#7a9cc6"></i>UDP</span></div></div>';
+    html += '<div class="chart-card"><h3>' + t('processes') + '</h3><p class="chart-sub">' + rangeTxt + ' · ' + t('load') + ' ' + esc(s.load_avg || '—') + '</p><canvas id="chartProc" height="150"></canvas></div>';
+  }
 
   /* three-net latency/loss, taken ONLY from the history rows (no extra request) */
   const latSection = latencySectionHTML();
@@ -953,12 +1170,25 @@ function drawLineChart(canvas, series, opts) {
 }
 
 function drawDetailCharts() {
-  const rows = (currentHistory || []).slice().sort((a, b) => (Number(a.timestamp) || 0) - (Number(b.timestamp) || 0));
+  const sorted = (currentHistory || []).slice().sort((a, b) => (Number(a.timestamp) || 0) - (Number(b.timestamp) || 0));
+  /* 30d can be ~43200 rows: downsample so no line exceeds ~600 points. */
+  const rows = downsampleRows(sorted, 600);
+  if (detailView === 'ping') {
+    const pingSeries = getPingSeries();
+    drawLineChart($('#chartPing'), pingSeries.map((ps) => ({ label: ps.name, color: ps.color, points: ps.points })),
+      { min: 0, formatY: (v) => v.toFixed(0) + ' ms' });
+    return;
+  }
   const cpuPts = rows.filter((r) => typeof r.cpu === 'number').map((r) => ({ t: Number(r.timestamp), v: clamp(Number(r.cpu), 0, 100) }));
   const memPts = rows.filter((r) => typeof r.ram_used === 'number' && Number(r.ram_total) > 0)
     .map((r) => ({ t: Number(r.timestamp), v: clamp(Number(r.ram_used) / Number(r.ram_total) * 100, 0, 100) }));
   const inPts = rows.filter((r) => typeof r.net_in_speed === 'number').map((r) => ({ t: Number(r.timestamp), v: Math.max(0, Number(r.net_in_speed)) }));
   const outPts = rows.filter((r) => typeof r.net_out_speed === 'number').map((r) => ({ t: Number(r.timestamp), v: Math.max(0, Number(r.net_out_speed)) }));
+  const diskPts = rows.filter((r) => typeof r.disk_used === 'number' && Number(r.disk_total) > 0)
+    .map((r) => ({ t: Number(r.timestamp), v: clamp(Number(r.disk_used) / Number(r.disk_total) * 100, 0, 100) }));
+  const tcpPts = rows.filter((r) => typeof r.tcp_conn === 'number').map((r) => ({ t: Number(r.timestamp), v: Math.max(0, Number(r.tcp_conn)) }));
+  const udpPts = rows.filter((r) => typeof r.udp_conn === 'number').map((r) => ({ t: Number(r.timestamp), v: Math.max(0, Number(r.udp_conn)) }));
+  const procPts = rows.filter((r) => typeof r.processes === 'number').map((r) => ({ t: Number(r.timestamp), v: Math.max(0, Number(r.processes)) }));
   drawLineChart($('#chartCpu'), [{ label: 'CPU', color: '#2f7d4f', points: cpuPts }],
     { min: 0, max: 100, formatY: (v) => v.toFixed(0) + '%' });
   drawLineChart($('#chartMem'), [{ label: t('memory'), color: '#7a9cc6', points: memPts }],
@@ -967,6 +1197,14 @@ function drawDetailCharts() {
     { label: t('inSpeed'), color: '#2f7d4f', points: inPts },
     { label: t('outSpeed'), color: '#7a9cc6', points: outPts },
   ], { min: 0, formatY: (v) => fmtBytes(v) });
+  drawLineChart($('#chartDisk'), [{ label: t('disk'), color: '#7a9cc6', points: diskPts }],
+    { min: 0, max: 100, formatY: (v) => v.toFixed(0) + '%' });
+  drawLineChart($('#chartConn'), [
+    { label: 'TCP', color: '#2f7d4f', points: tcpPts },
+    { label: 'UDP', color: '#7a9cc6', points: udpPts },
+  ], { min: 0, formatY: (v) => v.toFixed(0) });
+  drawLineChart($('#chartProc'), [{ label: t('processes'), color: '#2f7d4f', points: procPts }],
+    { min: 0, formatY: (v) => v.toFixed(0) });
 }
 
 /* ---------------- live render entry (called at most once per second from WS) ---------------- */
@@ -1025,6 +1263,12 @@ $('#view').addEventListener('click', (e) => {
   if (row) { location.hash = '#/server/' + encodeURIComponent(row.getAttribute('data-server')); return; }
   const rb = e.target.closest('[data-hours]');
   if (rb) { changeRange(Number(rb.getAttribute('data-hours'))); return; }
+  const vb = e.target.closest('[data-view]');
+  if (vb) { changeView(vb.getAttribute('data-view')); return; }
+});
+$('#view').addEventListener('change', (e) => {
+  const sel = e.target.closest ? e.target.closest('#serverSwitch') : null;
+  if (sel && sel.value) location.hash = '#/server/' + encodeURIComponent(sel.value);
 });
 $('#view').addEventListener('keydown', (e) => {
   if (e.key !== 'Enter') return;
