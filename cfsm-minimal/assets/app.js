@@ -621,7 +621,7 @@ function serverRowHTML(s) {
   const cpuPct = clamp(Number(s.cpu) || 0, 0, 100);
   const memPct = (Number(s.ram_total) || 0) ? clamp((Number(s.ram_used) || 0) / Number(s.ram_total) * 100, 0, 100) : 0;
   const diskPct = (Number(s.disk_total) || 0) ? clamp((Number(s.disk_used) || 0) / Number(s.disk_total) * 100, 0, 100) : 0;
-  const sub = [s.os, flagEmoji(s.region), (s.cpu_cores ? s.cpu_cores + (lang === 'en' ? ' cores' : ' 核') : '')].filter(Boolean).join(' · ');
+  const sub = [s.os, (s.cpu_cores ? s.cpu_cores + (lang === 'en' ? ' cores' : ' 核') : '')].filter(Boolean).join(' · ');
   const uptime = on ? fmtUptime(s.boot_time) : t('offline');
   const cpuSize = s.cpu_cores ? (s.cpu_cores + (lang === 'en' ? ' cores' : ' 核')) : '';
   const memSize = (Number(s.ram_total) || 0) ? (fmtMB(s.ram_used) + ' / ' + fmtMB(s.ram_total)) : '';
@@ -629,7 +629,7 @@ function serverRowHTML(s) {
   return '<div class="server-row" data-server="' + esc(s.id) + '" role="link" tabindex="0">'
     + '<div class="srv-head">'
     + '<span class="dot ' + (on ? 'on' : 'off') + '"></span>'
-    + '<div class="srv-cell"><div class="srv-name">' + esc(s.name || s.id) + '</div>'
+    + '<div class="srv-cell"><div class="srv-name">' + (flagEmoji(s.region) ? '<span class="srv-flag">' + flagEmoji(s.region) + '</span>' : '') + esc(s.name || s.id) + '</div>'
     + (sub ? '<div class="srv-sub">' + esc(sub) + '</div>' : '') + '</div>'
     + '<span class="srv-uptime' + (on ? '' : ' off') + '">' + esc(uptime) + '</span>'
     + '<span class="srv-chev">›</span>'
@@ -786,9 +786,9 @@ function renderDetailView() {
   const gpus = gpuList(s);
 
   let html = '<a class="back-link" href="#/">' + t('back') + '</a>'
-    + '<div class="detail-head"><h1>' + esc(s.name || s.id) + '</h1>'
+    + '<div class="detail-head"><h1>' + (flagEmoji(s.region) ? '<span class="srv-flag">' + flagEmoji(s.region) + '</span>' : '') + esc(s.name || s.id) + '</h1>'
     + '<span class="status-text ' + (on ? 'on' : 'off') + '">● ' + (on ? t('online') : t('offline')) + '</span></div>'
-    + '<p class="sub">' + esc([s.os, s.arch, flagEmoji(s.region)].filter(Boolean).join(' · '))
+    + '<p class="sub">' + esc([s.os, s.arch].filter(Boolean).join(' · '))
     + (s.cpu_info ? ' · ' + esc(s.cpu_info) : '') + (s.cpu_cores ? ' · ' + s.cpu_cores + (lang === 'en' ? ' cores' : ' 核') : '') + '</p>';
 
   html += '<div class="metric-grid">'
