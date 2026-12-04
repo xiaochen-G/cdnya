@@ -187,6 +187,7 @@ button { font: inherit; color: inherit; }
 .dot.off { background: var(--danger); box-shadow: 0 0 0 3px rgba(192, 57, 43, 0.12); }
 .srv-name { font-weight: 650; font-size: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .srv-flag { margin-right: 6px; }
+.flag-img { height: 1em; width: auto; vertical-align: -0.12em; border-radius: 2px; }
 .srv-sub { color: var(--muted); font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: 2px; }
 .mini { min-width: 0; }
 .mini .bar-label {

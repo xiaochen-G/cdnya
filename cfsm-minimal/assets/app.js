@@ -14,11 +14,20 @@ const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
 }[c]));
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
-/* ISO 3166-1 alpha-2 code -> flag emoji (regional indicators); passthrough otherwise */
+/* ISO 3166-1 alpha-2 code -> flag emoji (regional indicators); passthrough otherwise.
+   NOTE: Windows renders flag emoji as the two-letter code (e.g. "DE"), not a
+   flag graphic, so the UI uses flag images instead (flagHTML below). */
 function flagEmoji(code) {
   const c = String(code || '').trim().toUpperCase();
   if (!/^[A-Z]{2}$/.test(c)) return code || '';
   return String.fromCodePoint(0x1F1E6 + c.charCodeAt(0) - 65, 0x1F1E6 + c.charCodeAt(1) - 65);
+}
+/* Region code -> flag <img> (flagcdn.com). Renders as a real flag on every
+   platform including Windows, where flag emoji only show as letters. */
+function flagHTML(code) {
+  const c = String(code || '').trim().toUpperCase();
+  if (!/^[A-Z]{2}$/.test(c)) return '';
+  return '<img class="flag-img" src="https://flagcdn.com/w40/' + c.toLowerCase() + '.png" alt="' + c + '" loading="lazy" onerror="this.style.display=\'none\'">';
 }
 
 function fmtBytes(v) {
@@ -629,7 +638,7 @@ function serverRowHTML(s) {
   return '<div class="server-row" data-server="' + esc(s.id) + '" role="link" tabindex="0">'
     + '<div class="srv-head">'
     + '<span class="dot ' + (on ? 'on' : 'off') + '"></span>'
-    + '<div class="srv-cell"><div class="srv-name">' + (flagEmoji(s.region) ? '<span class="srv-flag">' + flagEmoji(s.region) + '</span>' : '') + esc(s.name || s.id) + '</div>'
+    + '<div class="srv-cell"><div class="srv-name">' + (flagHTML(s.region) ? '<span class="srv-flag">' + flagHTML(s.region) + '</span>' : '') + esc(s.name || s.id) + '</div>'
     + (sub ? '<div class="srv-sub">' + esc(sub) + '</div>' : '') + '</div>'
     + '<span class="srv-uptime' + (on ? '' : ' off') + '">' + esc(uptime) + '</span>'
     + '<span class="srv-chev">›</span>'
@@ -786,7 +795,7 @@ function renderDetailView() {
   const gpus = gpuList(s);
 
   let html = '<a class="back-link" href="#/">' + t('back') + '</a>'
-    + '<div class="detail-head"><h1>' + (flagEmoji(s.region) ? '<span class="srv-flag">' + flagEmoji(s.region) + '</span>' : '') + esc(s.name || s.id) + '</h1>'
+    + '<div class="detail-head"><h1>' + (flagHTML(s.region) ? '<span class="srv-flag">' + flagHTML(s.region) + '</span>' : '') + esc(s.name || s.id) + '</h1>'
     + '<span class="status-text ' + (on ? 'on' : 'off') + '">● ' + (on ? t('online') : t('offline')) + '</span></div>'
     + '<p class="sub">' + esc([s.os, s.arch].filter(Boolean).join(' · '))
     + (s.cpu_info ? ' · ' + esc(s.cpu_info) : '') + (s.cpu_cores ? ' · ' + s.cpu_cores + (lang === 'en' ? ' cores' : ' 核') : '') + '</p>';
