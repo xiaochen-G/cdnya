@@ -480,12 +480,16 @@ button { font: inherit; color: inherit; }
   .app { padding: 0 14px 32px; }
   .topbar { padding: 18px 0 12px; }
   .brand { font-size: 17px; }
+  /* Title + actions on one row (Dario 2026-12-04): flatten .top-right with
+     display:contents so the dark toggle + 管理 button become direct flex
+     items of .topbar and can sit on the same row as the title; the toggle's
+     auto left margin pushes both buttons to the right. The search keeps
+     width:100% + order:10, so it still takes its own full row below.
+     (Replaces the v10.13 right-align, which left the buttons on their own
+     row under the title.) */
+  .top-right { display: contents; }
+  #themeToggle { margin-left: auto; }
   .search { width: 100%; order: 10; }
-  /* Mobile header actions (Dario 2026-12-04): the dark toggle + 管理 button
-     sat on the left below the title, looking stranded. Right-align them
-     (justify-content) so they sit on the right like on desktop; the search
-     is width:100% so it still takes its own full row below. */
-  .top-right { width: 100%; justify-content: flex-end; }
   .server-row { padding: 14px 14px 12px; border-radius: 12px; }
   .srv-metrics { gap: 12px 14px; }
   .srv-name { font-size: 15.5px; }
