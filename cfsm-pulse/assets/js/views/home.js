@@ -35,10 +35,10 @@ import {
   updateFlagImg,
   updateOsIconImg,
   wsTimeoutDialog,
-} from '../utils.js?v=1.2.3';
-import {getServers} from '../api.js?v=1.2.3';
-import {Playback, normalizeTs} from '../playback.js?v=1.2.3';
-import {MetricSocket} from '../ws.js?v=1.2.3';
+} from '../utils.js?v=1.2.4';
+import {getServers} from '../api.js?v=1.2.4';
+import {Playback, normalizeTs} from '../playback.js?v=1.2.4';
+import {MetricSocket} from '../ws.js?v=1.2.4';
 
 const MODE_LABELS = { bar: '条形', ring: '圆环', table: '表格' };
 
@@ -776,7 +776,8 @@ function barCard(s, sysConfig) {
     ips.update(d);
 
     const cpuV = num(d.cpu);
-    cpu.set(cpuV, cpuV == null ? '—' : `${cpuV.toFixed(1)}%`);
+    const cores = num(d.cpu_cores);
+    cpu.set(cpuV, cpuV == null ? '—' : `${cpuV.toFixed(1)}%${cores ? ` · ${cores}核` : ''}`);
     const rp = pct(d.ram_used, d.ram_total);
     ram.set(rp, rp == null ? '—' : `${fmtMB(d.ram_used)} / ${fmtMB(d.ram_total)}`);
     const dp = pct(d.disk_used, d.disk_total);
@@ -872,6 +873,9 @@ function ringCard(s, sysConfig) {
   const cpu = ringGauge();
   const ram = ringGauge();
   const disk = ringGauge();
+  const cpuSize = el('span', { class: 'ring-size mono', text: '—' });
+  const ramSize = el('span', { class: 'ring-size mono', text: '—' });
+  const diskSize = el('span', { class: 'ring-size mono', text: '—' });
   const load = loadDisplay();
   const upLabel = document.createTextNode('在线 ');
   const upText = document.createTextNode('—');
@@ -918,9 +922,9 @@ function ringCard(s, sysConfig) {
     el(
       'div',
       { class: 'ring-row' },
-      el('div', { class: 'ring-item' }, cpu.el, el('span', { class: 'ring-label', text: 'CPU' })),
-      el('div', { class: 'ring-item' }, ram.el, el('span', { class: 'ring-label', text: '内存' })),
-      el('div', { class: 'ring-item' }, disk.el, el('span', { class: 'ring-label', text: '磁盘' })),
+      el('div', { class: 'ring-item' }, cpu.el, el('span', { class: 'ring-label', text: 'CPU' }), cpuSize),
+      el('div', { class: 'ring-item' }, ram.el, el('span', { class: 'ring-label', text: '内存' }), ramSize),
+      el('div', { class: 'ring-item' }, disk.el, el('span', { class: 'ring-label', text: '磁盘' }), diskSize),
     ),
     infoBox,
     pings.el,
@@ -1014,6 +1018,11 @@ function ringCard(s, sysConfig) {
     cpu.set(num(d.cpu));
     ram.set(pct(d.ram_used, d.ram_total));
     disk.set(pct(d.disk_used, d.disk_total));
+
+    const cores = num(d.cpu_cores);
+    cpuSize.textContent = cores ? `${cores} 核` : '—';
+    ramSize.textContent = fmtMB(d.ram_total);
+    diskSize.textContent = fmtMB(d.disk_total);
 
     load.update(d);
 
