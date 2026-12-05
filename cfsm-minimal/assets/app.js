@@ -1371,7 +1371,7 @@ function downsampleRows(rows, maxPts) {
 
 /* Ping chart lines: the server's own 3-net latency + BGP + custom nodes.
    Line colors reuse the theme palette where possible; each line needs its own. */
-const PING_COLORS = ['#2f7d4f', '#7a9cc6', '#b7791f', '#8e6cc8', '#2a9d8f', '#c0392b', '#e67e22', '#7f8c8d'];
+const PING_COLORS = ['#008060', '#7a9cc6', '#b7791f', '#8e6cc8', '#2a9d8f', '#d72c0d', '#e67e22', '#7f8c8d'];
 function pingTargets() {
   const cfg = siteConfig || {};
   const list = [
@@ -1513,10 +1513,10 @@ function renderDetailView() {
     html += '<div class="chart-card"><h3>CPU</h3><p class="chart-sub">' + rangeTxt + '</p><canvas id="chartCpu" height="150"></canvas></div>';
     html += '<div class="chart-card"><h3>' + t('memory') + '</h3><p class="chart-sub">' + rangeTxt + ' · ' + t('swap') + ' ' + swapSub + '</p><canvas id="chartMem" height="150"></canvas></div>';
     html += '<div class="chart-card"><h3>' + t('network') + '</h3><p class="chart-sub">' + rangeTxt + '</p><canvas id="chartNet" height="150"></canvas>'
-      + '<div class="chart-legend"><span><i class="legend-swatch" style="background:#2f7d4f"></i>' + t('inSpeed') + '</span><span><i class="legend-swatch" style="background:#7a9cc6"></i>' + t('outSpeed') + '</span></div></div>';
+      + '<div class="chart-legend"><span><i class="legend-swatch" style="background:#008060"></i>' + t('inSpeed') + '</span><span><i class="legend-swatch" style="background:#7a9cc6"></i>' + t('outSpeed') + '</span></div></div>';
     html += '<div class="chart-card"><h3>' + t('disk') + '</h3><p class="chart-sub">' + rangeTxt + '</p><canvas id="chartDisk" height="150"></canvas></div>';
     html += '<div class="chart-card"><h3>' + t('connections') + '</h3><p class="chart-sub">' + rangeTxt + '</p><canvas id="chartConn" height="150"></canvas>'
-      + '<div class="chart-legend"><span><i class="legend-swatch" style="background:#2f7d4f"></i>TCP</span><span><i class="legend-swatch" style="background:#7a9cc6"></i>UDP</span></div></div>';
+      + '<div class="chart-legend"><span><i class="legend-swatch" style="background:#008060"></i>TCP</span><span><i class="legend-swatch" style="background:#7a9cc6"></i>UDP</span></div></div>';
     html += '<div class="chart-card"><h3>' + t('processes') + '</h3><p class="chart-sub">' + rangeTxt + ' · ' + t('load') + ' ' + esc(s.load_avg || '—') + '</p><canvas id="chartProc" height="150"></canvas></div>';
   }
 
@@ -1679,21 +1679,21 @@ function drawDetailCharts() {
   const tcpPts = rows.filter((r) => typeof r.tcp_conn === 'number').map((r) => ({ t: Number(r.timestamp), v: Math.max(0, Number(r.tcp_conn)) }));
   const udpPts = rows.filter((r) => typeof r.udp_conn === 'number').map((r) => ({ t: Number(r.timestamp), v: Math.max(0, Number(r.udp_conn)) }));
   const procPts = rows.filter((r) => typeof r.processes === 'number').map((r) => ({ t: Number(r.timestamp), v: Math.max(0, Number(r.processes)) }));
-  drawLineChart($('#chartCpu'), [{ label: 'CPU', color: '#2f7d4f', points: cpuPts }],
+  drawLineChart($('#chartCpu'), [{ label: 'CPU', color: '#008060', points: cpuPts }],
     { min: 0, max: 100, formatY: (v) => v.toFixed(0) + '%' });
   drawLineChart($('#chartMem'), [{ label: t('memory'), color: '#7a9cc6', points: memPts }],
     { min: 0, max: 100, formatY: (v) => v.toFixed(0) + '%' });
   drawLineChart($('#chartNet'), [
-    { label: t('inSpeed'), color: '#2f7d4f', points: inPts },
+    { label: t('inSpeed'), color: '#008060', points: inPts },
     { label: t('outSpeed'), color: '#7a9cc6', points: outPts },
   ], { min: 0, formatY: (v) => fmtBytes(v) });
   drawLineChart($('#chartDisk'), [{ label: t('disk'), color: '#7a9cc6', points: diskPts }],
     { min: 0, max: 100, formatY: (v) => v.toFixed(0) + '%' });
   drawLineChart($('#chartConn'), [
-    { label: 'TCP', color: '#2f7d4f', points: tcpPts },
+    { label: 'TCP', color: '#008060', points: tcpPts },
     { label: 'UDP', color: '#7a9cc6', points: udpPts },
   ], { min: 0, formatY: (v) => v.toFixed(0) });
-  drawLineChart($('#chartProc'), [{ label: t('processes'), color: '#2f7d4f', points: procPts }],
+  drawLineChart($('#chartProc'), [{ label: t('processes'), color: '#008060', points: procPts }],
     { min: 0, formatY: (v) => v.toFixed(0) });
 }
 

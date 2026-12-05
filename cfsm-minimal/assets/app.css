@@ -5,21 +5,21 @@
 [hidden] { display: none !important; }
 
 :root {
-  --bg: #fafafa;
+  --bg: #f7f7f8;
   --card: #ffffff;
-  --border: #e5e5e5;
-  --text: #1a1a1a;
-  --muted: #737373;
-  --faint: #a3a3a3;
-  --accent: #2f7d4f;
-  --danger: #c0392b;
-  --bar-bg: #ececec;
-  --bar-fill: #2f7d4f;
+  --border: #e3e3e3;
+  --text: #202223;
+  --muted: #6d7175;
+  --faint: #8c9196;
+  --accent: #008060;
+  --danger: #d72c0d;
+  --bar-bg: #ebebeb;
+  --bar-fill: #008060;
   --bar-fill-warn: #b7791f;
-  --bar-fill-bad: #c0392b;
-  --hover: #f5f5f5;
-  --chip: #f0f0f0;
-  --focus: #2f7d4f;
+  --bar-fill-bad: #d72c0d;
+  --hover: #f7f7f8;
+  --chip: #f1f1f1;
+  --focus: #008060;
 }
 
 html[data-theme="dark"] {
@@ -29,15 +29,15 @@ html[data-theme="dark"] {
   --text: #e5e5e5;
   --muted: #9a9a9a;
   --faint: #6b6b6b;
-  --accent: #4caf7d;
+  --accent: #00a47c;
   --danger: #e06c5b;
   --bar-bg: #2a2a2a;
-  --bar-fill: #4caf7d;
+  --bar-fill: #00a47c;
   --bar-fill-warn: #d9a441;
   --bar-fill-bad: #e06c5b;
   --hover: #222222;
   --chip: #262626;
-  --focus: #4caf7d;
+  --focus: #00a47c;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -48,15 +48,15 @@ html[data-theme="dark"] {
     --text: #e5e5e5;
     --muted: #9a9a9a;
     --faint: #6b6b6b;
-    --accent: #4caf7d;
+    --accent: #00a47c;
     --danger: #e06c5b;
     --bar-bg: #2a2a2a;
-    --bar-fill: #4caf7d;
+    --bar-fill: #00a47c;
     --bar-fill-warn: #d9a441;
     --bar-fill-bad: #e06c5b;
     --hover: #222222;
     --chip: #262626;
-    --focus: #4caf7d;
+    --focus: #00a47c;
   }
 }
 
@@ -128,13 +128,13 @@ button { font: inherit; color: inherit; }
 .icon-btn:hover { background: var(--hover); }
 .admin-link {
   font-size: 13px;
-  color: var(--muted);
-  border: 1px solid var(--border);
+  color: #fff;
+  border: 1px solid var(--accent);
   border-radius: 6px;
   padding: 5px 10px;
-  background: var(--card);
+  background: var(--accent);
 }
-.admin-link:hover { color: var(--text); text-decoration: none; background: var(--hover); }
+.admin-link:hover { color: #fff; text-decoration: none; background: #006f52; border-color: #006f52; }
 
 /* ---- view ---- */
 .view { padding-top: 20px; }
@@ -157,7 +157,7 @@ button { font: inherit; color: inherit; }
   gap: 12px;
   background: var(--card);
   border: 1px solid var(--border);
-  border-radius: 14px;
+  border-radius: 12px;
   padding: 16px 18px 14px;
   cursor: pointer;
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
@@ -181,8 +181,8 @@ button { font: inherit; color: inherit; }
   background: var(--faint);
   flex: none;
 }
-.dot.on { background: var(--accent); box-shadow: 0 0 0 3px rgba(47, 125, 79, 0.15); }
-.dot.off { background: var(--danger); box-shadow: 0 0 0 3px rgba(192, 57, 43, 0.12); }
+.dot.on { background: var(--accent); box-shadow: 0 0 0 3px rgba(0, 128, 96, 0.15); }
+.dot.off { background: var(--danger); box-shadow: 0 0 0 3px rgba(215, 44, 13, 0.12); }
 .srv-name { font-weight: 650; font-size: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .srv-flag { margin-right: 6px; }
 .flag-img { height: 1em; width: auto; vertical-align: -0.12em; border-radius: 2px; }
@@ -314,7 +314,7 @@ button { font: inherit; color: inherit; }
   color: var(--muted);
 }
 .range-btn:hover { background: var(--hover); color: var(--text); }
-.range-btn.active { background: var(--text); color: var(--bg); border-color: var(--text); }
+.range-btn.active { background: var(--accent); color: #fff; border-color: var(--accent); }
 
 .chart-card {
   background: var(--card);
@@ -372,7 +372,7 @@ button { font: inherit; color: inherit; }
   border-radius: 8px;
   padding: 12px 16px;
   z-index: 50;
-  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.08);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08);
   font-size: 13px;
   color: var(--muted);
 }
