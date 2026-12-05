@@ -481,7 +481,11 @@ button { font: inherit; color: inherit; }
   .topbar { padding: 18px 0 12px; }
   .brand { font-size: 17px; }
   .search { width: 100%; order: 10; }
-  .top-right { width: 100%; }
+  /* Mobile header actions (Dario 2026-12-04): the dark toggle + 管理 button
+     sat on the left below the title, looking stranded. Right-align them
+     (justify-content) so they sit on the right like on desktop; the search
+     is width:100% so it still takes its own full row below. */
+  .top-right { width: 100%; justify-content: flex-end; }
   .server-row { padding: 14px 14px 12px; border-radius: 12px; }
   .srv-metrics { gap: 12px 14px; }
   .srv-name { font-size: 15.5px; }
