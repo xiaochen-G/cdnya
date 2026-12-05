@@ -35,10 +35,10 @@ import {
   updateFlagImg,
   updateOsIconImg,
   wsTimeoutDialog,
-} from '../utils.js?v=1.2.4';
-import {getServers} from '../api.js?v=1.2.4';
-import {Playback, normalizeTs} from '../playback.js?v=1.2.4';
-import {MetricSocket} from '../ws.js?v=1.2.4';
+} from '../utils.js?v=1.2.5';
+import {getServers} from '../api.js?v=1.2.5';
+import {Playback, normalizeTs} from '../playback.js?v=1.2.5';
+import {MetricSocket} from '../ws.js?v=1.2.5';
 
 const MODE_LABELS = { bar: '条形', ring: '圆环', table: '表格' };
 
@@ -873,9 +873,9 @@ function ringCard(s, sysConfig) {
   const cpu = ringGauge();
   const ram = ringGauge();
   const disk = ringGauge();
-  const cpuSize = el('span', { class: 'ring-size mono', text: '—' });
-  const ramSize = el('span', { class: 'ring-size mono', text: '—' });
-  const diskSize = el('span', { class: 'ring-size mono', text: '—' });
+  const cpuLabel = el('span', { class: 'ring-label', text: 'CPU' });
+  const ramLabel = el('span', { class: 'ring-label', text: '内存' });
+  const diskLabel = el('span', { class: 'ring-label', text: '磁盘' });
   const load = loadDisplay();
   const upLabel = document.createTextNode('在线 ');
   const upText = document.createTextNode('—');
@@ -922,9 +922,9 @@ function ringCard(s, sysConfig) {
     el(
       'div',
       { class: 'ring-row' },
-      el('div', { class: 'ring-item' }, cpu.el, el('span', { class: 'ring-label', text: 'CPU' }), cpuSize),
-      el('div', { class: 'ring-item' }, ram.el, el('span', { class: 'ring-label', text: '内存' }), ramSize),
-      el('div', { class: 'ring-item' }, disk.el, el('span', { class: 'ring-label', text: '磁盘' }), diskSize),
+      el('div', { class: 'ring-item' }, cpu.el, cpuLabel),
+      el('div', { class: 'ring-item' }, ram.el, ramLabel),
+      el('div', { class: 'ring-item' }, disk.el, diskLabel),
     ),
     infoBox,
     pings.el,
@@ -1020,9 +1020,9 @@ function ringCard(s, sysConfig) {
     disk.set(pct(d.disk_used, d.disk_total));
 
     const cores = num(d.cpu_cores);
-    cpuSize.textContent = cores ? `${cores} 核` : '—';
-    ramSize.textContent = fmtMB(d.ram_total);
-    diskSize.textContent = fmtMB(d.disk_total);
+    cpuLabel.textContent = cores ? `CPU ${cores}核` : 'CPU';
+    ramLabel.textContent = `内存 ${fmtMB(d.ram_total)}`;
+    diskLabel.textContent = `磁盘 ${fmtMB(d.disk_total)}`;
 
     load.update(d);
 

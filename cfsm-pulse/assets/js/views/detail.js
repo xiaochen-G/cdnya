@@ -34,11 +34,11 @@ import {
   updateFlagImg,
   updateOsIconImg,
   wsTimeoutDialog,
-} from '../utils.js?v=1.2.4';
-import {getAuthToken, getHistory, getServer, getServers} from '../api.js?v=1.2.4';
-import {Playback, normalizeTs} from '../playback.js?v=1.2.4';
-import {MetricSocket} from '../ws.js?v=1.2.4';
-import {LineChart} from '../charts.js?v=1.2.4';
+} from '../utils.js?v=1.2.5';
+import {getAuthToken, getHistory, getServer, getServers} from '../api.js?v=1.2.5';
+import {Playback, normalizeTs} from '../playback.js?v=1.2.5';
+import {MetricSocket} from '../ws.js?v=1.2.5';
+import {LineChart} from '../charts.js?v=1.2.5';
 
 const COLORS = {
   teal: '#2dd4bf',

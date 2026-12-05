@@ -1210,11 +1210,6 @@ a.srv-card:hover {
   font-weight: 500;
 }
 
-.ring-size {
-  font-size: 11px;
-  color: var(--dim);
-}
-
 /* ================= 表格模式 ================= */
 
 .table-wrap {
