@@ -659,6 +659,17 @@ function renderTopStats() {
 
 function barClass(pct) { return pct >= 90 ? 'bad' : pct >= 75 ? 'warn' : ''; }
 
+/* Online-nodes bar colour (Dario 2026-12-04: the 8/8 bar was red, looking
+   like everything was offline). barClass() treats a high % as bad, which
+   is right for usage (CPU/disk/traffic) but backwards for availability:
+   100% online is good. Inverted scale: all online = green, most = amber,
+   below 3/4 = red. */
+function onlineBarClass(on, total) {
+  if (!total) return '';
+  const pct = on / total * 100;
+  return pct >= 100 ? '' : pct >= 75 ? 'warn' : 'bad';
+}
+
 function homeLatencyHTML(s) {
   const cfg = siteConfig || {};
   const carriers = [
@@ -842,7 +853,7 @@ function summaryHTML(list) {
   const mUp = all.reduce((a, s) => a + (Number(s.net_tx_monthly) || 0), 0);
   const price = sumMonthlyPrice(all);
   return '<div class="metric-grid">'
-    + metricHTML(t('onlineNodes'), on.length + ' / ' + all.length, '', all.length ? clamp(on.length / all.length * 100, 0, 100) : undefined)
+    + metricHTML(t('onlineNodes'), on.length + ' / ' + all.length, '', all.length ? clamp(on.length / all.length * 100, 0, 100) : undefined, onlineBarClass(on.length, all.length))
     + metricHTML(t('liveBandwidth'), fmtSpeed(inSum + outSum), '↑ ' + fmtSpeed(outSum) + ' · ↓ ' + fmtSpeed(inSum) + ' · ' + loadWord(all), undefined)
     + metricHTML(t('totalTraffic'), fmtBytes(mDown + mUp), '↑ ' + fmtBytes(mUp) + ' · ↓ ' + fmtBytes(mDown) + ' · ' + t('tierStandard') + ' · <a href="#/traffic" style="white-space:nowrap">' + t('openTrafficStats') + '</a>', undefined)
     + metricHTML(t('assets'), '¥ ' + price.total.toFixed(2), (price.hasOther ? t('onlyYen') + ' · ' : '') + t('fxRealtime') + ' · ' + t('tierEntry'), undefined)
@@ -1182,12 +1193,12 @@ async function changeRange(hours) {
   }
 }
 
-function metricHTML(label, value, sub, barPct) {
+function metricHTML(label, value, sub, barPct, barCls) {
   return '<div class="metric"><div class="m-label">' + label + '</div>'
     + '<div class="m-value num">' + value + '</div>'
     + (sub ? '<div class="m-sub">' + sub + '</div>' : '')
     + (typeof barPct === 'number'
-      ? '<div class="bar m-bar"><i class="' + barClass(barPct) + '" style="width:' + clamp(barPct, 0, 100).toFixed(1) + '%"></i></div>'
+      ? '<div class="bar m-bar"><i class="' + (barCls !== undefined ? barCls : barClass(barPct)) + '" style="width:' + clamp(barPct, 0, 100).toFixed(1) + '%"></i></div>'
       : '')
     + '</div>';
 }
