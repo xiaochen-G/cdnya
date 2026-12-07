@@ -3332,6 +3332,7 @@
     hidePanels();
     updateSendState(); // 发完清空，右侧变回麦克风
     inputEl.focus();
+    scrollBottom(); // v21：发完滚到底，最新消息不被键盘遮住
   }
 
   sendBtn.addEventListener('click', send);
@@ -3340,6 +3341,28 @@
   inputEl.addEventListener('keydown', function (e) {
     if (e.key === 'Enter') send();
   });
+
+  // v21：点输入框弹出虚拟键盘时，消息列表不被键盘遮住
+  // focus 后等键盘动画（约 200-300ms）再滚到底，补一次防键盘动画慢
+  inputEl.addEventListener('focus', function () {
+    if (!currentRoom) return; // 只在聊天房里滚，列表页/发现页不乱滚
+    setTimeout(scrollBottom, 300);
+    setTimeout(scrollBottom, 700);
+  });
+  // 键盘开合会改变可视高度：visualViewport resize 时滚到底
+  var lastViewportH = window.visualViewport ? window.visualViewport.height : window.innerHeight;
+  function onViewportResize() {
+    if (!currentRoom) return;
+    var h = window.visualViewport ? window.visualViewport.height : window.innerHeight;
+    if (h === lastViewportH) return; // 高度没变不滚（防宽度变化等无关 resize）
+    lastViewportH = h;
+    scrollBottom();
+  }
+  if (window.visualViewport) {
+    window.visualViewport.addEventListener('resize', onViewportResize);
+  } else {
+    window.addEventListener('resize', onViewportResize);
+  }
 
   /* ---------- 邀请链接加入群聊（/join/<邀请码>） ---------- */
   function parseJoinCode() {
