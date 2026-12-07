@@ -1884,6 +1884,62 @@
       keys.forEach(function (k) { localStorage.removeItem(k); });
     } catch (e) {}
   }
+  // v31：启动一次拿齐——/api/boot 一次返回 rooms/friends/incoming/outgoing。
+  // 成功时按原先各接口的口径分别填好；失败（旧服务端/网络）时回退到原来 3 个并行请求。
+  function loadBoot() {
+    return apiGet('/api/boot').then(function (res) {
+      if (res.status === 200 && res.body.ok) {
+        rooms = res.body.rooms || [];
+        if (currentRoom) {
+          for (var i = 0; i < rooms.length; i++) {
+            if (rooms[i].id === currentRoom.id) { currentRoom = rooms[i]; break; }
+          }
+        }
+        friends = res.body.friends || [];
+        renderFriends();
+        renderRequests(res.body.incoming || [], res.body.outgoing || []);
+        renderRooms();
+        renderRoomHeader();
+        refreshUnreadUI();
+        saveCacheSoon(); // v27：房间列表变了就存一份，供下次秒开
+        afterRoomsLoaded();
+        return true;
+      }
+      return loadBootFallback();
+    }).catch(function () { return loadBootFallback(); });
+  }
+  function loadBootFallback() {
+    loadRooms().then(afterRoomsLoaded);
+    loadFriends();
+    loadRequests();
+    return false;
+  }
+  // 房间列表到手后的公共收尾（v27 逻辑原样搬出）：定当前房、别清已画的消息、聚焦输入框。
+  function afterRoomsLoaded() {
+    var def = null;
+    for (var i = 0; i < rooms.length; i++) {
+      if (rooms[i].type === 'default') { def = rooms[i]; break; }
+    }
+    if (!currentRoom) {
+      currentRoom = def || rooms[0] || null;
+    } else {
+      var found = false;
+      for (var j = 0; j < rooms.length; j++) {
+        if (rooms[j].id === currentRoom.id) { currentRoom = rooms[j]; found = true; break; }
+      }
+      if (!found) currentRoom = def || rooms[0] || null;
+    }
+    if (currentRoom) {
+      // 历史或缓存若已画出当前房的消息，别清掉（历史到了由 history 处理替换）
+      if (historyRoomId !== currentRoom.id && cacheRoomId !== currentRoom.id) {
+        msgsEl.innerHTML = '';
+        lastChatTs = 0;
+      }
+      renderRooms();
+      renderRoomHeader();
+    }
+    inputEl.focus();
+  }
   function loadRooms() {
     return apiGet('/api/rooms').then(function (res) {
       if (res.status === 200 && res.body.ok) {
@@ -3131,34 +3187,8 @@
     // v27：缓存秒开——先画上次的列表与消息，再后台同步；状态文案也相应改成“同步中…”
     hasCache = loadCache();
     setStatus(hasCache ? '同步中…' : '连接中…', false);
-    // v27：并行启动——拉房间、好友、请求、连 WS 同时做，互不等
-    loadRooms().then(function () {
-      var def = null;
-      for (var i = 0; i < rooms.length; i++) {
-        if (rooms[i].type === 'default') { def = rooms[i]; break; }
-      }
-      if (!currentRoom) {
-        currentRoom = def || rooms[0] || null;
-      } else {
-        var found = false;
-        for (var j = 0; j < rooms.length; j++) {
-          if (rooms[j].id === currentRoom.id) { currentRoom = rooms[j]; found = true; break; }
-        }
-        if (!found) currentRoom = def || rooms[0] || null;
-      }
-      if (currentRoom) {
-        // 历史或缓存若已画出当前房的消息，别清掉（历史到了由 history 处理替换）
-        if (historyRoomId !== currentRoom.id && cacheRoomId !== currentRoom.id) {
-          msgsEl.innerHTML = '';
-          lastChatTs = 0;
-        }
-        renderRooms();
-        renderRoomHeader();
-      }
-      inputEl.focus();
-    });
-    loadFriends();
-    loadRequests();
+    // v31：启动一次拿齐（/api/boot），同时连 WS，互不等；失败时 loadBoot 内部回退到原来 3 个并行请求
+    loadBoot();
     connect();
     // 打开的是邀请链接：登录后自动回到加入确认
     handlePendingJoin();
