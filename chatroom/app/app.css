@@ -1079,17 +1079,6 @@ img.room-icon { object-fit: cover; }
   .user-chip .uname { max-width: 64px; }
 }
 
-/* ============ v24：看板娘（固定右下角，pointer-events:none，不盖弹窗/菜单） ============ */
-/* 默认位置：列表页 tab 栏上方；进聊天后抬高，让开输入胶囊（含刘海屏安全区） */
-body::after {
-  content: ""; position: fixed; right: 12px; bottom: 92px; width: 64px; height: 64px;
-  background: url("https://jsd.onmicrosoft.cn/gh/xiaochen-G/cdnya@v1.1.63/chatroom/mascot.webp") center / cover no-repeat;
-  border-radius: 50%; pointer-events: none; z-index: 15;
-  border: 2px solid rgba(255,255,255,.8);
-  box-shadow: 0 8px 20px rgba(31,38,135,.18), inset 0 1px 0 rgba(255,255,255,.9);
-}
-body:has(#app.in-chat)::after { bottom: 108px; }
-
 /* ============ 不支持毛玻璃的浏览器：提高不透明度兜底（图床同款做法） ============ */
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
   #rail, #tabbar, #sidebar, .chat-head, #composer, #plusPanel, #emojiPanel, #recBar,
