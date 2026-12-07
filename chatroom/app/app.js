@@ -223,6 +223,7 @@
   var myUserId = 0;     // 登录用户 id（必 > 0）
   var me = null;        // 登录用户信息 {user_id, username, uid, display_name, avatar, signature}
   var joined = false;
+  var lastJoinRoomId = 0; // v29：最后一次发出的 join 的房间 id（防旧 join 回执把当前房间拉回去）
   var reconnectTimer = null;
   var wantConnect = false;
   var onlineUsers = [];
@@ -1859,20 +1860,26 @@
       for (var i = 0; i < rooms.length; i++) { if (rooms[i].id === c.currentRoomId) { cur = rooms[i]; break; } }
       currentRoom = cur || rooms[0];
       if (!currentRoom) return false;
-      cacheRoomId = currentRoom.id;
-      msgsEl.innerHTML = '';
-      lastChatTs = 0;
-      (cacheMessages[String(currentRoom.id)] || []).forEach(addMessage);
-      scrollBottom();
-      // v28：缓存里自己消息的 read 标记 → 对方已读水位，刷新“已读”
-      var cUpTo = readUpToFromMessages(cacheMessages[String(currentRoom.id)]);
-      if (cUpTo) readUpToByRoom[currentRoom.id] = Math.max(readUpToByRoom[currentRoom.id] || 0, cUpTo);
-      refreshReadMark();
+      renderCachedRoom(currentRoom.id); // v29：进聊天先画这房的缓存（有就立即显示）
       renderRooms();
       renderRoomHeader();
       refreshUnreadUI();
       return true;
     } catch (e) { return false; }
+  }
+  // v29：切房/进房时先画这房的缓存（有就立即显示，不用等历史；没缓存返回 false，调用方留空等历史）。
+  function renderCachedRoom(roomId) {
+    var cached = cacheMessages[String(roomId)] || [];
+    if (!cached.length) return false;
+    msgsEl.innerHTML = '';
+    lastChatTs = 0;
+    cacheRoomId = roomId;
+    cached.forEach(addMessage);
+    scrollBottom();
+    var sUpTo = readUpToFromMessages(cached);
+    if (sUpTo) readUpToByRoom[roomId] = Math.max(readUpToByRoom[roomId] || 0, sUpTo);
+    refreshReadMark();
+    return true;
   }
   function clearAllCache() {
     try {
@@ -1989,14 +1996,15 @@
       refreshUnreadUI();
     }
     apiPost('/api/rooms/read', { room_id: roomId }).catch(function () {});
-    msgsEl.innerHTML = '';
-    lastChatTs = 0;
+    // v29：切房时先画这房的缓存（有就立即显示，不用等历史；没缓存才留空等历史）
+    if (!renderCachedRoom(roomId)) {
+      msgsEl.innerHTML = '';
+      lastChatTs = 0;
+    }
     renderRooms();
     renderRoomHeader();
     enterChatView(); // 手机进房间：隐藏 tab 栏，显示聊天；电脑端无影响
-    if (ws && ws.readyState === WebSocket.OPEN && joined) {
-      ws.send(JSON.stringify({ type: 'join', room_id: roomId }));
-    }
+    if (joined) sendJoin(roomId); // v29：已连上才发 join（没连上时 onopen 会按当前房补发）
   }
   function openPrivateChat(friendId, tried) {
     var r = null;
@@ -3312,6 +3320,19 @@
   logoutBtn.addEventListener('click', doLogout);
 
   /* ---------- WebSocket ---------- */
+  // v29：发 join（记下房间 id，供 join 回执判断是不是旧的）
+  function sendJoin(roomId) {
+    if (!ws || ws.readyState !== WebSocket.OPEN) return;
+    lastJoinRoomId = roomId;
+    ws.send(JSON.stringify({ type: 'join', room_id: roomId }));
+  }
+  // v29：join 回执的房间处理：回执房间与当前房一致（或当前房为空）才认；
+  // 不一致且当前房还没发过 join → 补发；不一致但新 join 已在路上 → 等它的回执。
+  function joinedRoomAction(dRoomId) {
+    if (!dRoomId || !currentRoom || dRoomId === currentRoom.id) return 'adopt';
+    if (lastJoinRoomId !== currentRoom.id) return 'resend';
+    return 'wait';
+  }
   function connect() {
     if (!wantConnect) return;
     // v27：已有连接或正在连就别再开一个（online/切回前台触发的重连可能撞上正在进行的连接）
@@ -3321,7 +3342,7 @@
     ws = new WebSocket(proto + location.host + '/ws');
     ws.onopen = function () {
       // 服务端以会话 cookie 鉴权；join 带房间 id（未指定则进默认群聊）
-      ws.send(JSON.stringify({ type: 'join', room_id: currentRoom ? currentRoom.id : 0 }));
+      sendJoin(currentRoom ? currentRoom.id : 0);
     };
     ws.onmessage = function (ev) {
       ev.data.split('\n').forEach(function (part) {
@@ -3336,16 +3357,23 @@
           reconnectDelay = 0; // v27：连上就清掉退避，下次断线先立即重连
           // 服务端回的 room_id 为准，同步当前房间
           if (d.room_id) {
-            for (var i = 0; i < rooms.length; i++) {
-              if (rooms[i].id === d.room_id) { currentRoom = rooms[i]; break; }
+            var jact = joinedRoomAction(d.room_id);
+            if (jact === 'adopt') {
+              for (var i = 0; i < rooms.length; i++) {
+                if (rooms[i].id === d.room_id) { currentRoom = rooms[i]; break; }
+              }
+              // 进房间即清未读（服务端 join 时已标已读）
+              if (currentRoom && currentRoom.unread) {
+                currentRoom.unread = 0;
+                refreshUnreadUI();
+              }
+              renderRooms();
+              renderRoomHeader();
+            } else if (jact === 'resend') {
+              // v29：旧 join 的回执（切房时旧 join 还在路上）：别把当前房间拉回去，补发当前房的 join
+              sendJoin(currentRoom.id);
             }
-            // 进房间即清未读（服务端 join 时已标已读）
-            if (currentRoom && currentRoom.unread) {
-              currentRoom.unread = 0;
-              refreshUnreadUI();
-            }
-            renderRooms();
-            renderRoomHeader();
+            // 'wait'：新 join 已在路上，等它的回执
           }
           setStatus('已连接', true);
           renderUsers(onlineUsers);
