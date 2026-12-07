@@ -488,21 +488,17 @@
     if (mine) refreshReadMark(); // v28：自己发的新消息也可能立刻被对方读到（对方在房里）
   }
 
-  // v28：私聊已读回执——刷新当前房里“已读”标记：只在自己发的最新一条消息下显示。
+  // v28：私聊已读回执——刷新当前房里“已读”标记。
+  // v30：对方看过的所有自己消息都标“已读”（不只最新一条）。
   function refreshReadMark() {
     if (!currentRoom || (currentRoom.type !== 'private' && currentRoom.type !== 'match')) return;
     var upTo = readUpToByRoom[currentRoom.id] || 0;
-    var lastEl = null;
     msgsEl.querySelectorAll('.msg-row.sent').forEach(function (row) {
       var mark = row.querySelector('.msg-read');
-      if (mark) mark.textContent = '';
+      if (!mark) return;
       var id = parseInt(row.getAttribute('data-id'), 10);
-      if (id && id <= upTo) lastEl = row;
+      mark.textContent = (id && id <= upTo) ? '已读' : '';
     });
-    if (lastEl) {
-      var m = lastEl.querySelector('.msg-read');
-      if (m) m.textContent = '已读';
-    }
   }
   // v28：从一批消息里算对方已读到的最大 id（自己发的、带 read 标记的）。
   function readUpToFromMessages(msgs) {
