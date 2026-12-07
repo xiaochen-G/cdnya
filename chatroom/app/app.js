@@ -54,6 +54,7 @@
   var upMoreBtn = document.getElementById('upMoreBtn');
   var upMoreMenuEl = document.getElementById('upMoreMenu');
   var upDeleteFriendBtn = document.getElementById('upDeleteFriendBtn');
+  var upSetBadgeBtn = document.getElementById('upSetBadgeBtn'); // v22：介绍页 … 菜单里的“设置认证”
   var upAvatarEl = document.getElementById('upAvatar');
   var upNameEl = document.getElementById('upName');
   var upRealNameEl = document.getElementById('upRealName');
@@ -431,10 +432,12 @@
   // v12：私聊里对方发来的消息，发送者名优先显示我给他起的备注
   // （currentRoom.name 已由后端按备注解析；群聊里不生效，仍用消息自带的群内昵称/全局昵称）
   // v18：发消息人身份徽章（群主金字 / 管理员绿字；样式与群资料成员列表的牌子一致）。
-  // m.role 由后端下发：群聊/默认群按本房身份，私聊/匹配房按“是不是任何群的群主/管理员”。
-  function roleBadge(m) {
+  // v22：用户认证徽章——群聊里 role（群主/管理员）优先，没有 role 时显示用户徽章；
+  // 私聊/匹配房后端不下发 role，只显示用户徽章。徽章一律挂在名字后面。
+  function nameBadge(m) {
     if (m.role === 'creator') return '<span class="badge-owner">群主</span>';
     if (m.role === 'admin') return '<span class="badge-admin">管理员</span>';
+    if (m.badge) return '<span class="badge-admin">' + escapeText(m.badge) + '</span>';
     return '';
   }
   function displayNickForMessage(m) {
@@ -470,7 +473,7 @@
     } else {
       // 别人：左对齐，圆头像 + 昵称 + 身份徽章 + 白色气泡（点头像进资料页）
       row.innerHTML = avatarHTML(nick, m.avatar, '', m.user_id) +
-        '<div class="msg-body"><div class="nick">' + nick + roleBadge(m) + '</div>' +
+        '<div class="msg-body"><div class="nick">' + nick + nameBadge(m) + '</div>' +
         '<div class="bubble">' + body + '</div></div>';
     }
     msgsEl.appendChild(row);
@@ -976,10 +979,11 @@
       profileUser = {
         user_id: u.user_id, username: u.username, uid: u.uid,
         display_name: u.display_name, avatar: u.avatar, signature: u.signature,
-        region: u.region || '',
+        region: u.region || '', badge: u.badge || '',
         remark: res.body.remark || '', hide_moments: !!res.body.hide_moments,
         is_self: !!res.body.is_self, is_friend: !!res.body.is_friend,
-        blocked: !!res.body.blocked // v13：我是否拉黑了他
+        blocked: !!res.body.blocked, // v13：我是否拉黑了他
+        can_grant_badge: !!res.body.can_grant_badge // v22：我能不能给用户授认证（介绍页“设置认证”入口用）
       };
       renderProfileHeader();
     }).catch(function () {});
@@ -990,7 +994,8 @@
     if (!profileUser) return;
     var u = profileUser;
     upAvatarEl.innerHTML = avatarHTML(u.display_name, u.avatar, '');
-    upNameEl.textContent = u.remark || u.display_name || '';
+    // v22：认证徽章挂在大名后面（有备注时大名是备注，徽章照样跟在后面）。
+    upNameEl.innerHTML = escapeText(u.remark || u.display_name || '') + (u.badge ? '<span class="badge-admin">' + escapeText(u.badge) + '</span>' : '');
     if (u.remark) {
       upRealNameEl.textContent = '昵称：' + (u.display_name || '');
       upRealNameEl.style.display = '';
@@ -1004,6 +1009,7 @@
       upRowsEl.style.display = 'none';
       upSendMsgBtn.style.display = 'none';
       upMoreBtn.style.display = 'none';
+      upSetBadgeBtn.style.display = 'none';
       upEditProfileBtn.style.display = '';
     } else if (u.is_friend) {
       upRowsEl.style.display = '';
@@ -1013,6 +1019,8 @@
       upSendMsgBtn.style.display = '';
       upMoreBtn.style.display = '';
       upEditProfileBtn.style.display = 'none';
+      // v22：只有群主/管理员能在 … 菜单里看到“设置认证”。
+      upSetBadgeBtn.style.display = u.can_grant_badge ? '' : 'none';
       upPermValEl.textContent = u.hide_moments ? '不看他的朋友圈' : '';
       // v13：… 菜单里的拉黑按钮文案（已拉黑 → 取消拉黑）
       upBlockBtnTextEl.textContent = u.blocked ? '取消拉黑' : '拉黑';
@@ -1025,6 +1033,7 @@
       upMomentsRow.style.display = '';
       upSendMsgBtn.style.display = 'none';
       upMoreBtn.style.display = 'none';
+      upSetBadgeBtn.style.display = 'none';
       upEditProfileBtn.style.display = 'none';
     }
   }
@@ -1234,6 +1243,43 @@
         addNote(res.body.error || '删除失败', 'err');
       }
     }).catch(function () { addNote('网络错误，请重试', 'err'); });
+  });
+  // v22：… 菜单里的“设置认证”（只有群主/管理员能看到入口；点开弹窗给这个人授认证）。
+  var badgeModal = document.getElementById('badgeModal');
+  var badgeModalSub = document.getElementById('badgeModalSub');
+  var badgeInput = document.getElementById('badgeInput');
+  var badgeHint = document.getElementById('badgeHint');
+  upSetBadgeBtn.addEventListener('click', function () {
+    if (!profileUserId || !profileUser || !profileUser.can_grant_badge) return;
+    upMoreMenuEl.classList.remove('open');
+    badgeModalSub.textContent = '给“' + (profileUser.remark || profileUser.display_name || '') + '”设置认证（最多 10 个字）';
+    badgeInput.value = profileUser.badge || '';
+    badgeHint.textContent = '';
+    showModal(badgeModal);
+    badgeInput.focus();
+  });
+  document.getElementById('badgePresetAdmin').addEventListener('click', function () {
+    badgeInput.value = '管理员';
+    badgeInput.focus();
+  });
+  function saveBadge(value) {
+    if (!profileUserId || !profileUser) return;
+    badgeHint.textContent = '';
+    apiPost('/api/user/badge', { user_id: profileUserId, badge: value }).then(function (res) {
+      if (res.status === 200 && res.body.ok) {
+        profileUser.badge = (res.body.user && res.body.user.badge) || '';
+        renderProfileHeader(); // 大名后面的徽章立即更新
+        hideModal(badgeModal);
+      } else {
+        badgeHint.textContent = (res.body && res.body.error) || '设置失败，请重试';
+      }
+    }).catch(function () { badgeHint.textContent = '网络错误，请重试'; });
+  }
+  document.getElementById('badgeSaveBtn').addEventListener('click', function () {
+    saveBadge(badgeInput.value);
+  });
+  document.getElementById('badgeClearBtn').addEventListener('click', function () {
+    saveBadge('');
   });
   // 朋友资料行：打开朋友资料弹窗（详情 + 设备注）
   upFriendInfoRow.addEventListener('click', function () {
@@ -1882,9 +1928,10 @@
     }
     friendListEl.innerHTML = friends.map(function (f) {
       // v12：有备注时通讯录显示备注名，没有备注时显示昵称
+      // v22：有认证徽章时挂在名字后面
       var name = f.remark || f.display_name;
       return '<div class="user-row friend-row" data-fid="' + f.user_id + '">' + avatarHTML(f.display_name, f.avatar, '', f.user_id) +
-        '<div class="uinfo"><div class="uname">' + escapeText(name) + '</div>' +
+        '<div class="uinfo"><div class="uname">' + escapeText(name) + (f.badge ? '<span class="badge-admin">' + escapeText(f.badge) + '</span>' : '') + '</div>' +
         '<div class="usig">ID ' + escapeText(f.uid || '') + (f.signature ? ' · ' + escapeText(f.signature) : '') + '</div></div></div>';
     }).join('');
     friendListEl.querySelectorAll('.friend-row').forEach(function (el) {
@@ -2239,8 +2286,10 @@
     // v16：管理者能踢人（不踢自己）；只有群主能任命/撤销管理员（不对自己、群主显示）
     giMembersEl.innerHTML = groupMembers.map(function (m) {
       var name = m.group_nick || m.display_name;
+      // v22：群主/管理员挂房间角色牌；普通成员有用户认证时挂认证牌（都在名字后面）
       var badge = m.is_creator ? '<span class="badge-owner">群主</span>'
-        : (m.is_admin ? '<span class="badge-admin">管理员</span>' : '');
+        : (m.is_admin ? '<span class="badge-admin">管理员</span>'
+        : (m.badge ? '<span class="badge-admin">' + escapeText(m.badge) + '</span>' : ''));
       var kick = (canManage && m.user_id !== myUserId)
         ? '<button class="kick-btn" data-kick="' + m.user_id + '" data-name="' + escapeAttr(name) + '">踢出</button>' : '';
       var adminBtn = (isCreator && m.user_id !== myUserId && !m.is_creator)
