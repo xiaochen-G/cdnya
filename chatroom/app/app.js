@@ -2555,7 +2555,8 @@
   function renderMeView() {
     if (!me) return;
     meAvatarEl.innerHTML = avatarHTML(me.display_name, me.avatar, '');
-    meNameEl.textContent = me.display_name;
+    // v23：自己的资料页名字后面也挂认证徽章（复用 v22 的 nameBadge；me 没有 role，只认 badge）。
+    meNameEl.innerHTML = escapeText(me.display_name || '') + nameBadge(me);
     meUidEl.textContent = 'ID：' + (me.uid || '') + (me.username ? ' · @' + me.username : '') + (me.region ? ' · ' + me.region : '');
     meSigEl.textContent = me.signature || '这个人很懒，什么都没留下';
   }
