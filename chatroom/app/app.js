@@ -470,7 +470,10 @@
     var nick = displayNickForMessage(m);
     if (mine) {
       // 自己：右对齐，蓝色气泡，头像在右（点自己头像进自己的资料页）
-      row.innerHTML = '<div class="msg-body"><div class="bubble">' + body + '</div></div>' +
+      // v28：私聊/匹配房里，自己消息下留一个已读标记位（refreshReadMark 填“已读”）
+      var readMark = (currentRoom && (currentRoom.type === 'private' || currentRoom.type === 'match'))
+        ? '<div class="msg-read" data-mid="' + m.id + '"></div>' : '';
+      row.innerHTML = '<div class="msg-body"><div class="bubble">' + body + '</div>' + readMark + '</div>' +
         avatarHTML(nick, m.avatar, '', m.user_id);
     } else {
       // 别人：左对齐，圆头像 + 昵称 + 身份徽章 + 白色气泡（点头像进资料页）
@@ -481,6 +484,32 @@
     msgsEl.appendChild(row);
     bindMsgRowMenu(row, m); // v13：长按/右键菜单（引用/转发/撤回）
     if (stick) scrollBottom();
+    if (mine) refreshReadMark(); // v28：自己发的新消息也可能立刻被对方读到（对方在房里）
+  }
+
+  // v28：私聊已读回执——刷新当前房里“已读”标记：只在自己发的最新一条消息下显示。
+  function refreshReadMark() {
+    if (!currentRoom || (currentRoom.type !== 'private' && currentRoom.type !== 'match')) return;
+    var upTo = readUpToByRoom[currentRoom.id] || 0;
+    var lastEl = null;
+    msgsEl.querySelectorAll('.msg-row.sent').forEach(function (row) {
+      var mark = row.querySelector('.msg-read');
+      if (mark) mark.textContent = '';
+      var id = parseInt(row.getAttribute('data-id'), 10);
+      if (id && id <= upTo) lastEl = row;
+    });
+    if (lastEl) {
+      var m = lastEl.querySelector('.msg-read');
+      if (m) m.textContent = '已读';
+    }
+  }
+  // v28：从一批消息里算对方已读到的最大 id（自己发的、带 read 标记的）。
+  function readUpToFromMessages(msgs) {
+    var upTo = 0;
+    (msgs || []).forEach(function (m) {
+      if (m.read && m.user_id === myUserId && m.id > upTo) upTo = m.id;
+    });
+    return upTo;
   }
 
   // v13：WS recall 事件——把那条消息实时换成占位（房内所有人）
@@ -1794,6 +1823,7 @@
   var hasCache = false; // 本次启动是否画了缓存（决定状态文案用“同步中…”还是“连接中…”）
   var historyRoomId = 0; // 最近一次收到 history 的房间 id（防并行启动时 loadRooms 清掉已渲染的历史）
   var cacheRoomId = 0; // 本次启动缓存画出来的房间 id（同上，防 loadRooms 清掉缓存画的消息）
+  var readUpToByRoom = {}; // v28：私聊已读回执——每房对方已读到的最大消息 id
   function cacheKey() { return 'chatroom_cache_v1_' + (myUserId || (me && me.user_id) || 0); }
   function saveCacheSoon() {
     if (cacheSaveTimer) return;
@@ -1834,6 +1864,10 @@
       lastChatTs = 0;
       (cacheMessages[String(currentRoom.id)] || []).forEach(addMessage);
       scrollBottom();
+      // v28：缓存里自己消息的 read 标记 → 对方已读水位，刷新“已读”
+      var cUpTo = readUpToFromMessages(cacheMessages[String(currentRoom.id)]);
+      if (cUpTo) readUpToByRoom[currentRoom.id] = Math.max(readUpToByRoom[currentRoom.id] || 0, cUpTo);
+      refreshReadMark();
       renderRooms();
       renderRoomHeader();
       refreshUnreadUI();
@@ -3328,6 +3362,10 @@
             historyRoomId = d.room_id;
             saveCacheSoon();
           }
+          // v28：历史里自己消息的 read 标记 → 对方已读水位，刷新“已读”
+          var hUpTo = readUpToFromMessages(d.messages);
+          if (hUpTo) readUpToByRoom[d.room_id] = Math.max(readUpToByRoom[d.room_id] || 0, hUpTo);
+          refreshReadMark();
         } else if (d.type === 'message') {
           // v20：任何房间的新消息都更新列表预览（只刷新该行小字，不刷整个页面）
           if (d.room_id) {
@@ -3379,6 +3417,26 @@
             }
           }
           refreshUnreadUI();
+        } else if (d.type === 'read') {
+          // v28：私聊已读回执——对方已读水位推进（只认对方的；自己的忽略）
+          if (!d.room_id || d.user_id === myUserId) {
+            // ignore
+          } else {
+            readUpToByRoom[d.room_id] = Math.max(readUpToByRoom[d.room_id] || 0, d.last_read_msg_id || 0);
+            if (currentRoom && d.room_id === currentRoom.id) refreshReadMark();
+            // 缓存里同一房的消息也标上已读，下次秒开直接显示
+            var rarr = cacheMessages[d.room_id];
+            if (rarr) {
+              var changed = false;
+              for (var i = 0; i < rarr.length; i++) {
+                if (rarr[i].user_id === myUserId && rarr[i].id <= (d.last_read_msg_id || 0) && !rarr[i].read) {
+                  rarr[i].read = 1;
+                  changed = true;
+                }
+              }
+              if (changed) saveCacheSoon();
+            }
+          }
         } else if (d.type === 'users') {
           renderUsers(d.users || []);
         } else if (d.type === 'system') {
