@@ -131,6 +131,8 @@
   var giRenameSaveBtn = document.getElementById('giRenameSave');
   var giMetaEl = document.getElementById('giMeta');
   var giMembersEl = document.getElementById('giMembers');
+  var giKickedSecEl = document.getElementById('giKickedSec'); // v26：已移出成员区
+  var giKickedEl = document.getElementById('giKicked');
   var giInviteSecEl = document.getElementById('giInviteSec');
   var giInviteRowEl = document.getElementById('giInviteRow');
   var giInviteLinkEl = document.getElementById('giInviteLink');
@@ -1785,6 +1787,66 @@
       if (r) bindRoomRowMenu(el, r);
     });
   }
+  /* ---------- v27：本地缓存秒开 ---------- */
+  // 房间列表 + 最近看过的房间消息存在 localStorage，按用户隔离；进聊天先画缓存，后台再同步。
+  var cacheMessages = {}; // room_id -> 该房最近消息（原始对象，按时间升序）
+  var cacheSaveTimer = null;
+  var hasCache = false; // 本次启动是否画了缓存（决定状态文案用“同步中…”还是“连接中…”）
+  var historyRoomId = 0; // 最近一次收到 history 的房间 id（防并行启动时 loadRooms 清掉已渲染的历史）
+  var cacheRoomId = 0; // 本次启动缓存画出来的房间 id（同上，防 loadRooms 清掉缓存画的消息）
+  function cacheKey() { return 'chatroom_cache_v1_' + (myUserId || (me && me.user_id) || 0); }
+  function saveCacheSoon() {
+    if (cacheSaveTimer) return;
+    cacheSaveTimer = setTimeout(function () { cacheSaveTimer = null; saveCache(); }, 1000);
+  }
+  function saveCache() {
+    try {
+      if (!me || !rooms.length) return;
+      var msgs = {};
+      var ids = Object.keys(cacheMessages);
+      // 最多留 8 个房：当前房优先保留，其余按 key 顺序取满
+      var cur = currentRoom ? String(currentRoom.id) : '';
+      ids.sort(function (a, b) {
+        if (a === cur) return -1;
+        if (b === cur) return 1;
+        return 0;
+      });
+      if (ids.length > 8) ids = ids.slice(0, 8);
+      ids.forEach(function (id) { msgs[id] = (cacheMessages[id] || []).slice(-50); });
+      localStorage.setItem(cacheKey(), JSON.stringify({ v: 1, savedAt: Date.now(), rooms: rooms, currentRoomId: currentRoom ? currentRoom.id : 0, messages: msgs }));
+    } catch (e) {}
+  }
+  function loadCache() {
+    try {
+      var raw = localStorage.getItem(cacheKey());
+      if (!raw) return false;
+      var c = JSON.parse(raw);
+      if (!c || c.v !== 1 || !c.rooms || !c.rooms.length) return false;
+      if (Date.now() - (c.savedAt || 0) > 7 * 24 * 3600 * 1000) return false; // 超过 7 天不用
+      rooms = c.rooms;
+      cacheMessages = c.messages || {};
+      var cur = null;
+      for (var i = 0; i < rooms.length; i++) { if (rooms[i].id === c.currentRoomId) { cur = rooms[i]; break; } }
+      currentRoom = cur || rooms[0];
+      if (!currentRoom) return false;
+      cacheRoomId = currentRoom.id;
+      msgsEl.innerHTML = '';
+      lastChatTs = 0;
+      (cacheMessages[String(currentRoom.id)] || []).forEach(addMessage);
+      scrollBottom();
+      renderRooms();
+      renderRoomHeader();
+      refreshUnreadUI();
+      return true;
+    } catch (e) { return false; }
+  }
+  function clearAllCache() {
+    try {
+      var keys = [];
+      for (var i = 0; i < localStorage.length; i++) { var k = localStorage.key(i); if (k && k.indexOf('chatroom_cache_v1_') === 0) keys.push(k); }
+      keys.forEach(function (k) { localStorage.removeItem(k); });
+    } catch (e) {}
+  }
   function loadRooms() {
     return apiGet('/api/rooms').then(function (res) {
       if (res.status === 200 && res.body.ok) {
@@ -1797,6 +1859,7 @@
         renderRooms();
         renderRoomHeader();
         refreshUnreadUI();
+        saveCacheSoon(); // v27：房间列表变了就存一份，供下次秒开
       }
       return rooms;
     }).catch(function () { return rooms; });
@@ -2313,6 +2376,13 @@
         toggleAdmin(uid, nm, cur);
       });
     });
+    // v26：已移出成员（只给群主/管理员看；空名单时整段隐藏）
+    if (canManage) {
+      loadKickedList();
+    } else {
+      if (giKickedSecEl) giKickedSecEl.style.display = 'none';
+      if (giKickedEl) giKickedEl.innerHTML = '';
+    }
     // 邀请链接（全部成员可见可复制；默认群没有邀请码，整段隐藏）
     var hasInvite = !!(room.invite_code || '');
     giInviteSecEl.style.display = hasInvite ? '' : 'none';
@@ -2333,6 +2403,57 @@
         giHint.className = 'hint ok';
         loadRooms();
         loadGroupInfo(); // 刷新成员列表与人数（不清空提示）
+      } else {
+        giHint.textContent = res.body.error || '操作失败';
+        giHint.className = 'hint';
+      }
+    }).catch(function () { giHint.textContent = '网络错误，请重试'; });
+  }
+  // v26：已移出成员列表（群主/管理员可见；点“重新加回”直接恢复成员身份）
+  function loadKickedList() {
+    if (!groupInfo || !giKickedEl) return;
+    apiGet('/api/room/kicked?room_id=' + groupInfo.room.id).then(function (res) {
+      if (res.status !== 200 || !res.body.ok || !groupInfo) {
+        if (giKickedSecEl) giKickedSecEl.style.display = 'none';
+        giKickedEl.innerHTML = '';
+        return;
+      }
+      var list = res.body.kicked || [];
+      if (!list.length) {
+        if (giKickedSecEl) giKickedSecEl.style.display = 'none';
+        giKickedEl.innerHTML = '';
+        return;
+      }
+      if (giKickedSecEl) giKickedSecEl.style.display = '';
+      giKickedEl.innerHTML = list.map(function (m) {
+        return '<div class="gi-member">' + avatarHTML(m.display_name, m.avatar, 'sm', m.user_id) +
+          '<div class="uinfo"><div class="uname">' + escapeText(m.display_name) + '</div>' +
+          '<div class="usig">ID ' + escapeText(m.uid || '') + ' · 已移出</div></div>' +
+          '<button class="admin-btn" data-unkick="' + m.user_id + '" data-name="' + escapeAttr(m.display_name) + '">重新加回</button></div>';
+      }).join('');
+      giKickedEl.querySelectorAll('[data-unkick]').forEach(function (b) {
+        b.addEventListener('click', function () {
+          var uid = parseInt(b.getAttribute('data-unkick'), 10);
+          var nm = b.getAttribute('data-name') || '';
+          unkickMember(uid, nm);
+        });
+      });
+    }).catch(function () {
+      if (giKickedSecEl) giKickedSecEl.style.display = 'none';
+      giKickedEl.innerHTML = '';
+    });
+  }
+  function unkickMember(userId, name) {
+    if (!groupInfo) return;
+    if (!confirm('确定把 ' + name + ' 重新加回群聊吗？')) return;
+    giHint.textContent = '';
+    giHint.className = 'hint';
+    apiPost('/api/room/unkick', { room_id: groupInfo.room.id, user_id: userId }).then(function (res) {
+      if (res.status === 200 && res.body.ok) {
+        giHint.textContent = '已将 ' + name + ' 重新加回群聊';
+        giHint.className = 'hint ok';
+        loadRooms();
+        loadGroupInfo(); // 刷新成员列表与移出名单（不清空提示）
       } else {
         giHint.textContent = res.body.error || '操作失败';
         giHint.className = 'hint';
@@ -2599,6 +2720,7 @@
     }).catch(function () {});
   }
   function doLogout() {
+    clearAllCache(); // v27：退出登录清掉本地缓存，别让下一个人看到
     fetch('/api/logout', { method: 'POST' }).finally(function () { location.reload(); });
   }
   meLogoutBtn.addEventListener('click', doLogout);
@@ -2968,28 +3090,40 @@
     renderAuthArea();
     renderRailAvatar();
     wantConnect = true;
-    // 刚进聊天室先显示“连接中…”，别让默认的“未连接”闪一下
-    setStatus('连接中…', false);
-    // 先拉房间列表，默认进官方群聊，再连 WebSocket
+    // v27：缓存秒开——先画上次的列表与消息，再后台同步；状态文案也相应改成“同步中…”
+    hasCache = loadCache();
+    setStatus(hasCache ? '同步中…' : '连接中…', false);
+    // v27：并行启动——拉房间、好友、请求、连 WS 同时做，互不等
     loadRooms().then(function () {
       var def = null;
       for (var i = 0; i < rooms.length; i++) {
         if (rooms[i].type === 'default') { def = rooms[i]; break; }
       }
-      currentRoom = def || rooms[0] || null;
+      if (!currentRoom) {
+        currentRoom = def || rooms[0] || null;
+      } else {
+        var found = false;
+        for (var j = 0; j < rooms.length; j++) {
+          if (rooms[j].id === currentRoom.id) { currentRoom = rooms[j]; found = true; break; }
+        }
+        if (!found) currentRoom = def || rooms[0] || null;
+      }
       if (currentRoom) {
-        msgsEl.innerHTML = '';
-        lastChatTs = 0;
+        // 历史或缓存若已画出当前房的消息，别清掉（历史到了由 history 处理替换）
+        if (historyRoomId !== currentRoom.id && cacheRoomId !== currentRoom.id) {
+          msgsEl.innerHTML = '';
+          lastChatTs = 0;
+        }
         renderRooms();
         renderRoomHeader();
       }
-      loadFriends();
-      loadRequests();
       inputEl.focus();
-      connect();
-      // 打开的是邀请链接：登录后自动回到加入确认
-      handlePendingJoin();
     });
+    loadFriends();
+    loadRequests();
+    connect();
+    // 打开的是邀请链接：登录后自动回到加入确认
+    handlePendingJoin();
   }
 
   regBtn.addEventListener('click', function () {
@@ -3146,7 +3280,9 @@
   /* ---------- WebSocket ---------- */
   function connect() {
     if (!wantConnect) return;
-    setStatus('连接中…', false);
+    // v27：已有连接或正在连就别再开一个（online/切回前台触发的重连可能撞上正在进行的连接）
+    if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) return;
+    setStatus(hasCache ? '同步中…' : '连接中…', false);
     var proto = location.protocol === 'https:' ? 'wss://' : 'ws://';
     ws = new WebSocket(proto + location.host + '/ws');
     ws.onopen = function () {
@@ -3163,6 +3299,7 @@
           myAvatar = d.avatar || '';
           myUserId = d.user_id || 0;
           joined = true;
+          reconnectDelay = 0; // v27：连上就清掉退避，下次断线先立即重连
           // 服务端回的 room_id 为准，同步当前房间
           if (d.room_id) {
             for (var i = 0; i < rooms.length; i++) {
@@ -3182,8 +3319,15 @@
           // 只渲染当前房间的历史（切换房间时旧房历史可能晚到）
           if (d.room_id && currentRoom && d.room_id !== currentRoom.id) return;
           lastChatTs = 0;
+          msgsEl.innerHTML = ''; // v27：缓存秒开后历史到达时清掉缓存画的消息，避免重复
           (d.messages || []).forEach(addMessage);
           scrollBottom();
+          // v27：这房的历史已到手，记下来存缓存；loadRooms 回来时别再清
+          if (d.room_id) {
+            cacheMessages[d.room_id] = (d.messages || []).slice(-50);
+            historyRoomId = d.room_id;
+            saveCacheSoon();
+          }
         } else if (d.type === 'message') {
           // v20：任何房间的新消息都更新列表预览（只刷新该行小字，不刷整个页面）
           if (d.room_id) {
@@ -3194,6 +3338,15 @@
                 break;
               }
             }
+            // v27：新消息也写进该房的缓存（去重，最多留 50 条），下次秒开用
+            var carr = cacheMessages[d.room_id] || (cacheMessages[d.room_id] = []);
+            var dup = false;
+            for (var ci = 0; ci < carr.length; ci++) { if (carr[ci].id === d.id) { dup = true; break; } }
+            if (!dup) {
+              carr.push(d);
+              if (carr.length > 50) carr.splice(0, carr.length - 50);
+              saveCacheSoon();
+            }
           }
           if (d.room_id && currentRoom && d.room_id !== currentRoom.id) return;
           addMessage(d);
@@ -3201,6 +3354,14 @@
           // v13：有人撤回消息——当前房间里的那条实时换成占位
           if (d.room_id && currentRoom && d.room_id !== currentRoom.id) return;
           applyRecall(d);
+          // v27：缓存里同一条也标成已撤回，下次秒开不再显示原文
+          var rarr = cacheMessages[d.room_id];
+          if (rarr) {
+            for (var ri = 0; ri < rarr.length; ri++) {
+              if (rarr[ri].id === d.message_id) { rarr[ri].recalled = true; break; }
+            }
+            saveCacheSoon();
+          }
           // v20：被撤的可能是最新一条，刷新列表让预览回到上一条
           loadRooms();
         } else if (d.type === 'unread') {
@@ -3229,6 +3390,14 @@
           if (d.room_id && currentRoom && d.room_id !== currentRoom.id) return;
           var el = msgsEl.querySelector('[data-id="' + d.id + '"]');
           if (el) el.remove();
+          // v27：缓存里同一条也删掉
+          var darr = cacheMessages[d.room_id];
+          if (darr) {
+            for (var di = 0; di < darr.length; di++) {
+              if (darr[di].id === d.id) { darr.splice(di, 1); break; }
+            }
+            saveCacheSoon();
+          }
           // v20：被删的可能是最新一条，刷新列表让预览回到上一条
           loadRooms();
         } else if (d.type === 'friend_request' || d.type === 'requests_changed') {
@@ -3262,37 +3431,49 @@
     };
     ws.onclose = function () {
       joined = false;
-      setStatus('连接中…', false);
-      // 会话可能已过期：复查登录态；401 则停掉重连并回到登录页，
-      // 网络抖动（/api/me 本身也失败）则继续按 3 秒重连。
+      setStatus(hasCache ? '同步中…' : '连接中…', false);
+      // v27：先立即重连，不等 /api/me；会话若已过期，/api/me 的 401 会在下面叫停
+      scheduleReconnect();
       fetch('/api/me')
         .then(function (r) { return r.status; })
         .then(function (status) {
           if (status === 401) {
             wantConnect = false;
+            if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; }
+            try { if (ws) ws.close(); } catch (e) {}
             me = null;
             myUserId = 0;
             hideApp();
             renderAuthArea();
             openLogin();
-          } else {
-            scheduleReconnect();
           }
         })
-        .catch(function () { scheduleReconnect(); });
+        .catch(function () {});
     };
     ws.onerror = function () {
       try { ws.close(); } catch (e) {}
     };
   }
 
+  var reconnectDelay = 0; // v27：断线先立即重连，连续失败再退避（1s→2s→3s 封顶）
   function scheduleReconnect() {
     if (!wantConnect || reconnectTimer) return;
+    var d = reconnectDelay;
     reconnectTimer = setTimeout(function () {
       reconnectTimer = null;
       connect();
-    }, 3000);
+    }, d);
+    reconnectDelay = d === 0 ? 1000 : Math.min(d * 2, 3000);
   }
+
+  // v27：网络恢复 / 切回前台时立即重连，不等退避定时器
+  function reconnectNow() {
+    if (!wantConnect || joined) return;
+    if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; }
+    connect();
+  }
+  window.addEventListener('online', reconnectNow);
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) reconnectNow(); });
 
   /* ---------- v13：@ 群成员（群聊里打 @ 弹成员列表） ---------- */
   var mentionMembersCache = {}; // room_id -> 成员列表（按需加载）
