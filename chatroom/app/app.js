@@ -430,6 +430,13 @@
   }
   // v12：私聊里对方发来的消息，发送者名优先显示我给他起的备注
   // （currentRoom.name 已由后端按备注解析；群聊里不生效，仍用消息自带的群内昵称/全局昵称）
+  // v18：发消息人身份徽章（群主金字 / 管理员绿字；样式与群资料成员列表的牌子一致）。
+  // m.role 由后端下发：群聊/默认群按本房身份，私聊/匹配房按“是不是任何群的群主/管理员”。
+  function roleBadge(m) {
+    if (m.role === 'creator') return '<span class="badge-owner">群主</span>';
+    if (m.role === 'admin') return '<span class="badge-admin">管理员</span>';
+    return '';
+  }
   function displayNickForMessage(m) {
     if (currentRoom && currentRoom.type === 'private' && m.user_id > 0 && m.user_id !== myUserId) {
       return currentRoom.name || m.nick;
@@ -461,9 +468,9 @@
       row.innerHTML = '<div class="msg-body"><div class="bubble">' + body + '</div></div>' +
         avatarHTML(nick, m.avatar, '', m.user_id);
     } else {
-      // 别人：左对齐，圆头像 + 昵称 + 白色气泡（点头像进资料页）
+      // 别人：左对齐，圆头像 + 昵称 + 身份徽章 + 白色气泡（点头像进资料页）
       row.innerHTML = avatarHTML(nick, m.avatar, '', m.user_id) +
-        '<div class="msg-body"><div class="nick">' + nick + '</div>' +
+        '<div class="msg-body"><div class="nick">' + nick + roleBadge(m) + '</div>' +
         '<div class="bubble">' + body + '</div></div>';
     }
     msgsEl.appendChild(row);
@@ -596,7 +603,8 @@
       hideCtxMenu();
     }
   });
-  // 消息的长按/右键菜单：引用 / 转发 / 撤回（撤回只在自己 2 分钟内的消息上出现）
+  // 消息的长按/右键菜单：引用 / 转发 / 撤回
+  // v18：撤回——自己的 2 分钟内消息，或群主/管理员在群里任何消息上（不受时间限制；后端再验一次）
   function openMsgMenu(x, y, m) {
     if (m.recalled) return;
     var items = [
@@ -605,7 +613,9 @@
     ];
     var mine = m.user_id > 0 && m.user_id === myUserId;
     var withinWindow = (Date.now() / 1000 - (m.created_at || 0)) <= 120;
-    if (mine && withinWindow) {
+    var canManage = !!(currentRoom && (currentRoom.type === 'group' || currentRoom.type === 'default') &&
+      (currentRoom.is_admin || (currentRoom.creator_id > 0 && currentRoom.creator_id === myUserId)));
+    if ((mine && withinWindow) || canManage) {
       items.push({ label: '撤回', onClick: function () { doRecall(m); } });
     }
     showCtxMenu(x, y, items);

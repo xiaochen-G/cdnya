@@ -1,0 +1,58 @@
+/* 微聊管理后台（v18）：简单干净的浅色样式，与聊天应用同一套配色 */
+* { box-sizing: border-box; }
+body { margin: 0; font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; background: #f2f3f5; color: #222; font-size: 14px; }
+input, select, textarea { font: inherit; }
+button { font: inherit; cursor: pointer; }
+.btn-primary { border: none; background: #07c160; color: #fff; border-radius: 8px; padding: 8px 16px; }
+.btn-primary:hover { background: #06ad56; }
+.btn-ghost { border: 1px solid #ddd; background: #fff; color: #333; border-radius: 8px; padding: 7px 14px; }
+.btn-ghost:hover { background: #f7f7f8; }
+.btn-danger { border: none; background: #f5222d; color: #fff; border-radius: 8px; padding: 6px 12px; }
+.btn-danger:hover { background: #d61f2a; }
+.btn-warn { border: 1px solid #f0c94a; background: #fff7e0; color: #b7791f; border-radius: 8px; padding: 6px 12px; }
+.hint { color: #f5222d; font-size: 13px; min-height: 18px; margin-top: 10px; text-align: center; }
+.login-wrap { min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 20px; }
+.login-card { background: #fff; border-radius: 16px; box-shadow: 0 4px 24px rgba(0,0,0,.08); padding: 32px 28px; width: 100%; max-width: 360px; text-align: center; }
+.login-card .logo { font-size: 40px; }
+.login-card h2 { margin: 8px 0 4px; font-size: 20px; }
+.login-card .sub { color: #888; font-size: 13px; margin: 0 0 18px; }
+.login-card input { width: 100%; border: 1px solid #ddd; border-radius: 8px; padding: 10px 12px; margin-bottom: 12px; outline: none; }
+.login-card input:focus { border-color: #07c160; }
+.login-card .btn-primary { width: 100%; padding: 11px; font-size: 15px; }
+.topbar { position: sticky; top: 0; z-index: 10; background: #fff; border-bottom: 1px solid #e5e5e5; padding: 12px 20px; display: flex; align-items: center; justify-content: space-between; }
+.topbar-title { font-size: 17px; font-weight: 600; }
+.page { max-width: 1080px; margin: 0 auto; padding: 20px; }
+.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-bottom: 20px; }
+.stat-card { background: #fff; border-radius: 12px; padding: 16px; box-shadow: 0 1px 4px rgba(0,0,0,.05); }
+.stat-card .num { font-size: 26px; font-weight: 700; }
+.stat-card .label { color: #888; font-size: 13px; margin-top: 4px; }
+.tabs { display: flex; gap: 8px; margin-bottom: 16px; }
+.tabs .tab { border: 1px solid #ddd; background: #fff; border-radius: 8px; padding: 8px 18px; color: #333; }
+.tabs .tab.active { background: #07c160; border-color: #07c160; color: #fff; }
+.toolbar { display: flex; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; }
+.toolbar input, .toolbar select { border: 1px solid #ddd; border-radius: 8px; padding: 8px 10px; outline: none; background: #fff; }
+.toolbar input:focus, .toolbar select:focus { border-color: #07c160; }
+.toolbar input { flex: 1; min-width: 160px; }
+.table-wrap { background: #fff; border-radius: 12px; overflow-x: auto; box-shadow: 0 1px 4px rgba(0,0,0,.05); }
+table { width: 100%; border-collapse: collapse; min-width: 640px; }
+th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid #f0f0f0; white-space: nowrap; }
+th { color: #888; font-weight: 500; font-size: 13px; background: #fafafa; }
+td .muted { color: #999; }
+.tag-disabled { color: #f5222d; background: #fff1f0; border: 1px solid #ffa39e; border-radius: 4px; padding: 0 6px; font-size: 12px; }
+.tag-ok { color: #067647; background: #e6f7ee; border: 1px solid #7fd6a8; border-radius: 4px; padding: 0 6px; font-size: 12px; }
+.pager { display: flex; gap: 12px; align-items: center; justify-content: center; margin-top: 14px; color: #888; }
+.msg-list { background: #fff; border-radius: 12px; box-shadow: 0 1px 4px rgba(0,0,0,.05); }
+.msg-item { display: flex; gap: 10px; padding: 12px 14px; border-bottom: 1px solid #f0f0f0; align-items: flex-start; }
+.msg-item:last-child { border-bottom: none; }
+.msg-item .meta { flex: none; width: 210px; color: #888; font-size: 12px; line-height: 1.6; }
+.msg-item .meta .nick { color: #222; font-size: 14px; font-weight: 600; }
+.msg-item .body { flex: 1; min-width: 0; word-break: break-all; line-height: 1.6; }
+.msg-item .body .kind { color: #999; font-size: 12px; }
+.msg-item .body .recalled { color: #999; font-style: italic; }
+.msg-item .del { flex: none; }
+.msg-empty { padding: 32px; text-align: center; color: #999; }
+@media (max-width: 640px) {
+  .page { padding: 12px; }
+  .msg-item { flex-wrap: wrap; }
+  .msg-item .meta { width: 100%; }
+}
