@@ -1666,10 +1666,44 @@
     return '<div class="room-icon">👥</div>';
   }
   function roomSub(r) {
+    // v20：有最新消息时显示预览（群聊/官方群带发送者名，私聊/匹配房只显示预览）。
+    // sender 与 preview 都是服务端转义过的，直接拼；无消息时显示原来的房间信息。
+    if (r.last_msg && r.last_msg.preview) {
+      if (r.type === 'group' || r.type === 'default') {
+        return (r.last_msg.sender || '') + '：' + r.last_msg.preview;
+      }
+      return r.last_msg.preview;
+    }
     if (r.type === 'default') return '官方群聊 · ' + r.member_count + ' 人';
     if (r.type === 'private') return r.can_chat ? '好友 · ID ' + (r.peer_uid || '') : '已不是好友';
     if (r.type === 'match') return '灵魂匹配' + (r.peer_uid ? ' · ID ' + r.peer_uid : '');
     return '群聊 · ' + r.member_count + ' 人';
+  }
+  // v20：从 WS 消息事件拼一条 last_msg（preview 优先用服务端给的；没有时按类型兜底）。
+  function lastMsgFromEvent(d) {
+    var preview = d.preview;
+    if (!preview) {
+      if (d.kind === 'image') preview = '[图片]';
+      else if (d.kind === 'voice') preview = '[语音]';
+      else if (d.kind === 'video') preview = '[视频]';
+      else if (d.kind === 'file') preview = '[文件]';
+      else preview = (d.content || '').slice(0, 30);
+    }
+    var content = d.content || '';
+    if (d.kind === 'text') content = content.slice(0, 30);
+    return { id: d.id, user_id: d.user_id, sender: d.nick || '', kind: d.kind || 'text', content: content, created_at: d.created_at || 0, preview: preview };
+  }
+  // v20：更新某间房的 last_msg 并只刷新该行的第二行小字（不重建整个列表，避免打断长按菜单）。
+  // 行不存在时返回 false，调用方再决定是否整列表刷新。
+  function refreshRoomSub(roomId) {
+    var row = roomListEl.querySelector('.room-row[data-room="' + roomId + '"]');
+    if (!row) return false;
+    var r = null;
+    for (var i = 0; i < rooms.length; i++) { if (rooms[i].id === roomId) { r = rooms[i]; break; } }
+    if (!r) return false;
+    var sig = row.querySelector('.usig');
+    if (sig) sig.innerHTML = roomSub(r);
+    return true;
   }
   function renderRooms() {
     hideCtxMenu(); // 列表重建时收起长按菜单
@@ -3101,12 +3135,24 @@
           (d.messages || []).forEach(addMessage);
           scrollBottom();
         } else if (d.type === 'message') {
+          // v20：任何房间的新消息都更新列表预览（只刷新该行小字，不刷整个页面）
+          if (d.room_id) {
+            for (var i = 0; i < rooms.length; i++) {
+              if (rooms[i].id === d.room_id) {
+                rooms[i].last_msg = lastMsgFromEvent(d);
+                refreshRoomSub(d.room_id);
+                break;
+              }
+            }
+          }
           if (d.room_id && currentRoom && d.room_id !== currentRoom.id) return;
           addMessage(d);
         } else if (d.type === 'recall') {
           // v13：有人撤回消息——当前房间里的那条实时换成占位
           if (d.room_id && currentRoom && d.room_id !== currentRoom.id) return;
           applyRecall(d);
+          // v20：被撤的可能是最新一条，刷新列表让预览回到上一条
+          loadRooms();
         } else if (d.type === 'unread') {
           // 别的房间来了新消息：未读数是服务端算好的权威计数，直接覆盖
           // （正在看的房间不会收到本事件；万一收到旧事件也按 0 处理）
@@ -3116,6 +3162,8 @@
               rooms[i].unread = (currentRoom && d.room_id === currentRoom.id) ? 0 : (d.unread || 0);
               // v13：@我 标记（水位之后有 @ 我的未读消息；进房间后清）
               rooms[i].mentioned = (currentRoom && d.room_id === currentRoom.id) ? false : !!d.mentioned;
+              // v20：未读事件带最新消息摘要，顺手更新列表预览
+              if (d.last_msg) { rooms[i].last_msg = d.last_msg; refreshRoomSub(d.room_id); }
               break;
             }
           }
@@ -3131,6 +3179,8 @@
           if (d.room_id && currentRoom && d.room_id !== currentRoom.id) return;
           var el = msgsEl.querySelector('[data-id="' + d.id + '"]');
           if (el) el.remove();
+          // v20：被删的可能是最新一条，刷新列表让预览回到上一条
+          loadRooms();
         } else if (d.type === 'friend_request' || d.type === 'requests_changed') {
           loadRequests();
         } else if (d.type === 'friend_accepted' || d.type === 'rooms_changed') {
