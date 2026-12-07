@@ -618,6 +618,10 @@
     if ((mine && withinWindow) || canManage) {
       items.push({ label: '撤回', onClick: function () { doRecall(m); } });
     }
+    // v19：删除——群主/管理员在群里任何消息上（与撤回并列：撤回留占位，删除不留痕迹）
+    if (canManage) {
+      items.push({ label: '删除', onClick: function () { doDelete(m); } });
+    }
     showCtxMenu(x, y, items);
   }
   function bindMsgRowMenu(row, m) {
@@ -691,6 +695,18 @@
         applyRecall({ message_id: m.id, nick: m.nick });
       } else {
         addNote(res.body.error || '撤回失败', 'err');
+      }
+    }).catch(function () { addNote('网络错误，请重试', 'err'); });
+  }
+  // v19：群主/管理员删除一条消息（软删除，不留痕迹；成功后本地立即移除，WS deleted 事件到后还会再移一次，无害）
+  function doDelete(m) {
+    if (!window.confirm('确定删除这条消息吗？删除后所有人都不再看到。')) return;
+    apiPost('/api/message/delete', { message_id: m.id }).then(function (res) {
+      if (res.status === 200 && res.body.ok) {
+        var el = msgsEl.querySelector('[data-id="' + m.id + '"]');
+        if (el) el.remove();
+      } else {
+        addNote(res.body.error || '删除失败', 'err');
       }
     }).catch(function () { addNote('网络错误，请重试', 'err'); });
   }
