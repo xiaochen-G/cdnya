@@ -1,0 +1,263 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light" data-scene="ocean">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="data:,">
+<title>微聊 · 聊天室首页</title>
+<style>
+  :root{
+    --bg:#0d1226; --bg2:#141b36; --card:#1a2138; --card2:#1b2342;
+    --field:#121a33; --pill:#0b1020; --line:#26304f; --line2:#2c3860;
+    --text:#eef2ff; --muted:#9aa7c7; --faint:#7c89ad;
+    --accent:#5cc8e6; --accent2:#4fd8e8; --accent-ink:#0b2a3a;
+  }
+  html[data-scene="sunset"]{ --bg:#1a1226; --bg2:#241836; --card:#2a1e3d; --card2:#2e2145; --field:#201631; --pill:#160f24; --line:#45325e; --accent:#f2a65a; --accent2:#ffb37a; --accent-ink:#3a1e05; }
+  html[data-scene="forest"]{ --bg:#0c1a16; --bg2:#12261f; --card:#182e26; --card2:#1a332a; --field:#10241d; --pill:#081511; --line:#2a4a3c; --accent:#4fd6a5; --accent2:#6fe3b8; --accent-ink:#05301f; }
+  html[data-scene="sakura"]{ --bg:#1d1220; --bg2:#2a1830; --card:#2f1e38; --card2:#352240; --field:#25162c; --pill:#180d1e; --line:#4f3358; --accent:#f49ac1; --accent2:#ffb3d1; --accent-ink:#3d0f26; }
+  html[data-scene="heart"]{ --bg:#1c1018; --bg2:#2a1622; --card:#301c2a; --card2:#362030; --field:#261420; --pill:#190b13; --line:#52304a; --accent:#f27ba7; --accent2:#ff9dbd; --accent-ink:#3d0a20; }
+  html[data-theme="light"]{
+    --bg:#ffffff; --bg2:#f3f5f9; --card:#ffffff; --card2:#ffffff;
+    --field:#f2f5fc; --pill:#edf1f7; --line:#dde3ee; --line2:#c6d0e2;
+    --text:#1a2233; --muted:#4f5d78; --faint:#5f6b84;
+  }
+  /* 浅色下点缀色加深，保证白底上看得清（按钮白字、分类标题/链接深色） */
+  html[data-theme="light"][data-scene="ocean"]{ --accent:#0e7490; --accent2:#0b6b8a; --accent-ink:#ffffff; }
+  html[data-theme="light"][data-scene="sunset"]{ --accent:#b45309; --accent2:#b45309; --accent-ink:#ffffff; }
+  html[data-theme="light"][data-scene="forest"]{ --accent:#15803d; --accent2:#166534; --accent-ink:#ffffff; }
+  html[data-theme="light"][data-scene="sakura"]{ --accent:#be185d; --accent2:#9d174d; --accent-ink:#ffffff; }
+  html[data-theme="light"][data-scene="heart"]{ --accent:#be123c; --accent2:#9f1239; --accent-ink:#ffffff; }
+  html[data-theme="light"] .scene,
+  html[data-theme="light"] .mode-btn{ background:#eef2f8; }
+  html[data-theme="light"] .scene{ border-color:var(--line); }
+  html[data-theme="light"] .scene[aria-pressed="true"]{ border-color:var(--accent); }
+  html[data-theme="light"] .cat{ box-shadow:0 1px 3px rgba(20,30,60,.07); }
+  html[data-theme="light"] .cta{ box-shadow:0 8px 20px rgba(15,40,70,.18); }
+  html[data-theme="light"] .login-pill .dot{ background:#1faa59; }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{
+    margin:0; background:var(--bg); color:var(--text);
+    font-family:"PingFang SC","Hiragino Sans GB","Microsoft YaHei","Noto Sans SC",system-ui,sans-serif;
+    transition:background .3s,color .3s;
+  }
+  a{color:inherit}
+  button{font:inherit;cursor:pointer}
+  :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+
+  /* ---------- top bar ---------- */
+  .topbar{
+    position:relative; display:flex; align-items:center; gap:14px;
+    padding:10px 22px; border-bottom:1px solid var(--line);
+    background:var(--bg);
+  }
+  .scene-label{font-size:14px;color:var(--muted);white-space:nowrap}
+  .scenes{display:flex;gap:8px}
+  .scene{
+    width:38px;height:38px;border-radius:50%;border:2px solid transparent;
+    background:var(--card2);font-size:17px;line-height:1;
+    display:grid;place-items:center;padding:0;
+  }
+  .scene[aria-pressed="true"]{border-color:var(--accent)}
+  .mode-btn{
+    position:absolute;left:50%;transform:translateX(-50%);
+    width:40px;height:40px;border-radius:50%;border:1px solid var(--line);
+    background:var(--card2);font-size:18px;display:grid;place-items:center;padding:0;
+  }
+  .login-pill{
+    margin-left:auto;display:inline-flex;align-items:center;gap:8px;
+    min-height:38px;padding:7px 18px;border-radius:999px;
+    border:1px solid var(--line2);background:var(--card2);
+    text-decoration:none;font-size:14px;font-weight:600;white-space:nowrap;
+  }
+  .login-pill:hover{border-color:var(--accent)}
+  .login-pill .dot{width:9px;height:9px;border-radius:50%;background:#3ddc84;flex:none}
+
+  /* ---------- hero ---------- */
+  .hero{text-align:center;padding:52px 20px 8px}
+  .logo-row{display:flex;align-items:center;justify-content:center;gap:14px}
+  .logo-bubbles{flex:none}
+  h1{margin:0;font-size:46px;font-weight:800;letter-spacing:.04em}
+  .slogan{margin:14px 0 0;font-size:17px;color:var(--text);letter-spacing:.18em}
+  .tip{margin:12px 0 0;font-size:14px;color:var(--muted)}
+  .tip a{color:var(--accent2);text-underline-offset:3px}
+
+  /* ---------- big entry ---------- */
+  .entry{max-width:600px;margin:36px auto 64px;padding:0 20px}
+  .cta{
+    display:flex;align-items:center;justify-content:center;gap:8px;
+    height:64px;border-radius:999px;text-decoration:none;
+    background:var(--accent);color:var(--accent-ink);
+    font-size:19px;font-weight:800;letter-spacing:.06em;
+    box-shadow:0 8px 24px rgba(0,0,0,.28);
+  }
+  .cta:hover{filter:brightness(1.07)}
+  .alt-entry{margin:16px 0 0;text-align:center;font-size:13px;color:var(--faint)}
+  .alt-entry a{color:var(--muted);text-underline-offset:3px;padding:6px 2px}
+
+  /* ---------- overview ---------- */
+  .overview{background:var(--bg2);border-top:1px solid var(--line);padding:54px 20px 64px}
+  .overview-inner{max-width:900px;margin:0 auto}
+  .overview h2{margin:0;text-align:center;font-size:26px;font-weight:800}
+  .overview .sub{margin:10px 0 34px;text-align:center;color:var(--muted);font-size:15px}
+  .cats{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}
+  .cat{
+    background:var(--card2);border:1px solid var(--line);
+    border-radius:16px;padding:18px 20px 20px;
+  }
+  .cat h3{margin:0 0 14px;font-size:16px;color:var(--accent2)}
+  .pills{display:flex;flex-wrap:wrap;gap:8px}
+  .pill{
+    display:inline-flex;align-items:center;min-height:36px;
+    padding:7px 15px;border-radius:999px;
+    background:var(--pill);color:var(--text);
+    font-size:13px;
+  }
+
+  /* ---------- footer ---------- */
+  footer{padding:38px 20px 44px;text-align:center}
+  footer .copy{margin:0;font-size:14px;color:var(--muted)}
+  footer nav{margin-top:14px;display:flex;flex-wrap:wrap;gap:6px 22px;justify-content:center}
+  footer nav a{
+    font-size:13px;color:var(--faint);text-decoration:none;
+    padding:8px 2px;display:inline-block;
+  }
+  footer nav a:hover{color:var(--accent2)}
+
+  @media (max-width:760px){
+    .cats{grid-template-columns:1fr 1fr}
+  }
+  @media (max-width:600px){
+    .topbar{padding:10px 14px;gap:8px}
+    .scene-label{display:none}
+    .scene{width:36px;height:36px;font-size:15px}
+    .mode-btn{display:none}
+    .login-pill{padding:7px 14px;font-size:13px}
+    .hero{padding:38px 16px 4px}
+    h1{font-size:34px}
+    .slogan{font-size:15px}
+    .entry{margin:28px auto 48px;padding:0 14px}
+    .cta{height:60px;font-size:18px}
+    .cats{grid-template-columns:1fr}
+    .overview{padding:42px 14px 50px}
+  }
+  @media (prefers-reduced-motion:reduce){
+    *{transition:none!important;scroll-behavior:auto!important}
+  }
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <span class="scene-label">布景主题</span>
+  <div class="scenes" role="group" aria-label="布景主题">
+    <button class="scene" type="button" data-scene="ocean" aria-pressed="true" aria-label="海洋主题" title="海洋">🌊</button>
+    <button class="scene" type="button" data-scene="sunset" aria-pressed="false" aria-label="日落主题" title="日落">🌇</button>
+    <button class="scene" type="button" data-scene="forest" aria-pressed="false" aria-label="森林主题" title="森林">🌲</button>
+    <button class="scene" type="button" data-scene="sakura" aria-pressed="false" aria-label="樱花主题" title="樱花">🌸</button>
+    <button class="scene" type="button" data-scene="heart" aria-pressed="false" aria-label="爱心主题" title="爱心">💜</button>
+  </div>
+  <button class="mode-btn" id="modeBtn" type="button" aria-label="切换深色模式" title="切换深浅模式">☀️</button>
+  <a class="login-pill" href="https://lol.tw.kg/"><span class="dot" aria-hidden="true"></span>登录 / 注册</a>
+</header>
+
+<section class="hero">
+  <div class="logo-row">
+    <svg class="logo-bubbles" width="58" height="46" viewBox="0 0 58 46" aria-hidden="true">
+      <path d="M8 4h30a6 6 0 0 1 6 6v16a6 6 0 0 1-6 6H22l-9 8v-8H8a6 6 0 0 1-6-6V10a6 6 0 0 1 6-6z" fill="#f5c542"/>
+      <circle cx="15" cy="18" r="3" fill="#0d1226"/>
+      <circle cx="28" cy="18" r="3" fill="#0d1226"/>
+      <path d="M34 20h14a6 6 0 0 1 6 6v8a6 6 0 0 1-6 6h-3v6l-8-6h-3a6 6 0 0 1-6-6v-8a6 6 0 0 1 6-6z" fill="#5cc8e6" opacity=".92"/>
+      <circle cx="38" cy="30" r="2.4" fill="#0d1226"/>
+      <circle cx="47" cy="30" r="2.4" fill="#0d1226"/>
+    </svg>
+    <h1>微聊聊天室</h1>
+  </div>
+  <p class="slogan">群聊、私聊、朋友圈</p>
+  <p class="tip">💡 <a href="https://lol.tw.kg/">注册账号</a>可使用图片、语音、朋友圈等完整功能</p>
+</section>
+
+<main>
+  <section class="entry" aria-label="聊天室入口">
+    <a class="cta" href="https://lol.tw.kg/">进入聊天室 →</a>
+    <p class="alt-entry">主入口打不开？试试备用入口 <a href="https://itz.us.ci/">itz.us.ci</a></p>
+  </section>
+
+  <section class="overview" id="overview" aria-label="聊天室总览">
+    <div class="overview-inner">
+      <h2>🏠 聊天室总览</h2>
+      <p class="sub">6 大分类、25 项功能，总有一处适合你</p>
+      <div class="cats" id="cats"></div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <p class="copy">微聊 © 2026 | 聊天请遵守基本礼仪</p>
+  <nav aria-label="页脚">
+    <a href="https://lol.tw.kg/">官方聊天室</a>
+    <a href="https://itz.us.ci/">备用入口</a>
+    <a href="#overview">功能总览</a>
+    <a href="#" id="toTop">回到顶部</a>
+  </nav>
+</footer>
+
+<script>
+(function(){
+  var root = document.documentElement;
+
+  /* 布景主题 */
+  var sceneBtns = document.querySelectorAll('.scene');
+  sceneBtns.forEach(function(btn){
+    btn.addEventListener('click', function(){
+      root.setAttribute('data-scene', btn.getAttribute('data-scene'));
+      sceneBtns.forEach(function(b){ b.setAttribute('aria-pressed', b === btn ? 'true' : 'false'); });
+    });
+  });
+
+  /* 深 / 浅模式 */
+  var modeBtn = document.getElementById('modeBtn');
+  modeBtn.addEventListener('click', function(){
+    var light = root.getAttribute('data-theme') !== 'light';
+    root.setAttribute('data-theme', light ? 'light' : 'dark');
+    modeBtn.textContent = light ? '☀️' : '🌙';
+    modeBtn.setAttribute('aria-label', light ? '切换深色模式' : '切换浅色模式');
+  });
+
+  /* 功能总览 */
+  var CATS = [
+    { name:'聊天房间', items:['微聊官方聊天室','群聊','私聊','群公告','@成员'] },
+    { name:'消息操作', items:['撤回','引用回复','转发','搜索','置顶聊天'] },
+    { name:'朋友圈',   items:['发图文','发视频','点赞','评论','不看他'] },
+    { name:'好友',     items:['添加好友','好友申请','备注','拉黑'] },
+    { name:'图片语音', items:['发图片','发语音'] },
+    { name:'账号入口', items:['注册','登录','人机验证','消息免打扰'] }
+  ];
+  var catsEl = document.getElementById('cats');
+  CATS.forEach(function(cat){
+    var card = document.createElement('div');
+    card.className = 'cat';
+    var h = document.createElement('h3');
+    h.textContent = cat.name;
+    card.appendChild(h);
+    var pills = document.createElement('div');
+    pills.className = 'pills';
+    cat.items.forEach(function(item){
+      var b = document.createElement('span');
+      b.className = 'pill';
+      b.textContent = item;
+      pills.appendChild(b);
+    });
+    card.appendChild(pills);
+    catsEl.appendChild(card);
+  });
+
+  document.getElementById('toTop').addEventListener('click', function(e){
+    e.preventDefault();
+    window.scrollTo({ top:0, behavior:'smooth' });
+  });
+})();
+</script>
+</body>
+</html>
