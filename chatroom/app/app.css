@@ -1,0 +1,940 @@
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; }
+  body {
+    font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+    background: #F2F3F5; color: #222; font-size: 15px;
+    height: 100dvh; overflow: hidden;
+  }
+  #app { display: flex; flex-direction: column; height: 100%; visibility: hidden; }
+  #app.on { visibility: visible; }
+  #appBody { display: flex; flex: 1; min-height: 0; }
+
+  /* ============ 电脑端左侧竖直图标栏（微信 PC 风格，仅桌面显示） ============ */
+  #rail {
+    display: none; flex: none; width: 64px; background: #fff;
+    border-right: 1px solid #e5e5e5; flex-direction: column;
+    align-items: center; padding-top: 12px; gap: 4px;
+  }
+  #rail .rail-item {
+    border: none; background: none; cursor: pointer; color: #888;
+    width: 48px; height: 48px; border-radius: 10px; padding: 0;
+    display: flex; align-items: center; justify-content: center;
+  }
+  #rail .rail-item:hover { background: #f2f2f2; }
+  #rail .rail-item.active { color: #07C160; }
+  #rail .rail-item svg { width: 26px; height: 26px; }
+  #railAvatar { margin-bottom: 8px; }
+  #railAvatar .avatar { width: 40px; height: 40px; font-size: 16px; }
+  #railAvatar.active .avatar { box-shadow: 0 0 0 2px #07C160; }
+
+  /* ============ 手机端底部 tab 栏（微信风格，仅手机显示） ============ */
+  #tabbar {
+    display: none; flex: none; background: #fff; border-top: 1px solid #e5e5e5;
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+  #tabbar .tab-item {
+    flex: 1; border: none; background: none; cursor: pointer; color: #888;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 2px; padding: 6px 0 5px;
+  }
+  #tabbar .tab-item svg { width: 24px; height: 24px; }
+  #tabbar .tab-item span { font-size: 11px; line-height: 1; }
+  #tabbar .tab-item.active { color: #07C160; }
+  /* 底部 tab 未读角标（红色，v11） */
+  #tabbar .tab-item { position: relative; }
+  .tab-badge {
+    position: absolute; top: 3px; left: calc(50% + 5px);
+    min-width: 16px; height: 16px; padding: 0 4px;
+    background: #FA5151; color: #fff; border-radius: 999px;
+    font-size: 10px; line-height: 16px; text-align: center;
+  }
+
+  /* ============ 列表顶栏：微信（未读数）+ 右上角 + 号（v11） ============ */
+  #listHead {
+    display: flex; align-items: center; justify-content: center;
+    padding: 12px 16px 10px; flex: none; position: relative;
+    border-bottom: 1px solid #f0f0f0;
+  }
+  #listTitle { font-size: 17px; font-weight: 600; }
+  #topPlusBtn {
+    position: absolute; right: 10px; top: 50%; transform: translateY(-50%);
+    border: none; background: none; cursor: pointer; color: #333;
+    font-size: 26px; line-height: 1; padding: 4px 8px;
+  }
+  /* + 号菜单：微信式深色气泡，从 + 号下方弹出 */
+  #topPlusMenu {
+    position: fixed; z-index: 200; display: none;
+    background: rgba(0,0,0,0.88); border-radius: 10px; padding: 4px 0;
+    min-width: 150px; box-shadow: 0 6px 24px rgba(0,0,0,0.25);
+  }
+  #topPlusMenu.open { display: block; }
+  #topPlusMenu button {
+    display: flex; align-items: center; gap: 10px; width: 100%;
+    border: none; background: none; color: #fff; font-size: 15px;
+    padding: 11px 16px; cursor: pointer; text-align: left;
+  }
+  #topPlusMenu button:hover { background: rgba(255,255,255,0.12); }
+  #topPlusMenu button + button { border-top: 1px solid rgba(255,255,255,0.12); }
+  #topPlusMenu .mi { font-size: 17px; }
+  /* 房间行未读角标（红色，v11） */
+  .unread-badge {
+    flex: none; min-width: 18px; height: 18px; padding: 0 5px;
+    background: #FA5151; color: #fff; border-radius: 999px;
+    font-size: 11px; line-height: 18px; text-align: center;
+  }
+
+  /* ============ “我”视图（主区域的个人资料页） ============ */
+  #meView {
+    display: none; flex: 1; min-width: 0; background: #F2F3F5; overflow-y: auto;
+    flex-direction: column; align-items: center; padding: 48px 20px 20px;
+  }
+  #app.tab-me #main { display: none; }
+  #app.tab-me #meView { display: flex; }
+  .me-card {
+    display: flex; flex-direction: column; align-items: center; text-align: center;
+    background: #fff; border-radius: 16px; padding: 28px 24px 24px; width: min(360px, 100%);
+  }
+  #meAvatar { cursor: pointer; margin-bottom: 12px; }
+  #meAvatar .avatar { width: 72px; height: 72px; font-size: 28px; }
+  .me-name { font-size: 19px; font-weight: 600; }
+  .me-uid { font-size: 13px; color: #999; margin-top: 4px; }
+  .me-sig { font-size: 13px; color: #888; margin-top: 8px; word-break: break-word; }
+  .me-actions { display: flex; flex-direction: column; gap: 10px; width: min(360px, 100%); margin-top: 16px; }
+  .me-actions .btn-ghost { margin-top: 0; }
+
+  /* ============ “发现”视图（朋友圈列表） ============ */
+  #discoverView {
+    display: none; flex: 1; min-width: 0; background: #F2F3F5; overflow-y: auto;
+    flex-direction: column; align-items: center; padding: 0 0 20px;
+  }
+  #app.tab-discover #main { display: none; }
+  #app.tab-discover #sidebar { display: none; }
+  #app.tab-discover #discoverView { display: flex; }
+  .discover-head {
+    position: sticky; top: 0; z-index: 5; width: 100%; max-width: 560px;
+    display: flex; align-items: center; justify-content: space-between;
+    background: #fff; padding: 12px 16px; border-bottom: 1px solid #eee;
+  }
+  .discover-title { font-size: 17px; font-weight: 600; }
+  .discover-cam {
+    border: none; background: none; cursor: pointer; font-size: 22px; line-height: 1;
+    padding: 4px; color: #222;
+  }
+  #momentList { width: 100%; max-width: 560px; }
+  .moment {
+    background: #fff; border-bottom: 1px solid #eee; padding: 14px 16px;
+    display: flex; gap: 10px;
+  }
+  .moment .avatar { width: 40px; height: 40px; font-size: 16px; flex: none; }
+  .moment-body { flex: 1; min-width: 0; }
+  .moment-head { display: flex; align-items: baseline; gap: 8px; }
+  .moment-nick { font-size: 15px; font-weight: 600; color: #576B95; word-break: break-all; }
+  .moment-time { font-size: 12px; color: #aaa; }
+  .moment-del {
+    margin-left: auto; border: none; background: none; cursor: pointer;
+    color: #999; font-size: 12px; padding: 2px 4px; flex: none;
+  }
+  .moment-del:hover { color: #c92a2a; }
+  .moment-text {
+    font-size: 15px; line-height: 1.55; color: #222; margin-top: 4px;
+    word-break: break-word; white-space: pre-wrap;
+  }
+  .moment-grid { display: grid; gap: 6px; margin-top: 8px; }
+  .moment-grid.n1 { grid-template-columns: minmax(0, 240px); }
+  .moment-grid.n2, .moment-grid.n3 { grid-template-columns: repeat(3, 1fr); }
+  .moment-grid.n4 { grid-template-columns: repeat(3, 1fr); }
+  .moment-img {
+    width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 4px;
+    cursor: zoom-in; display: block; background: #f2f2f2;
+  }
+  .moment-grid.n1 .moment-img { aspect-ratio: auto; max-height: 320px; object-fit: contain; background: #fafafa; }
+  .moment-actions { display: flex; gap: 16px; margin-top: 10px; }
+  .moment-act {
+    border: none; background: none; cursor: pointer; font-size: 13px; color: #576B95;
+    padding: 2px 0; display: flex; align-items: center; gap: 4px;
+  }
+  .moment-act.liked { color: #07C160; }
+  .moment-likes { font-size: 13px; color: #576B95; margin-top: 8px; word-break: break-all; }
+  .moment-comments { margin-top: 6px; background: #f7f7f7; border-radius: 6px; padding: 6px 10px; }
+  .moment-comment { font-size: 13px; line-height: 1.5; color: #222; padding: 2px 0; word-break: break-word; }
+  .moment-comment .c-nick { color: #576B95; font-weight: 600; cursor: pointer; }
+  .moment-comment .c-del { color: #bbb; cursor: pointer; margin-left: 6px; font-size: 12px; }
+  .moment-comment .c-del:hover { color: #c92a2a; }
+  .moment-comment-row { display: flex; gap: 8px; margin-top: 8px; }
+  .moment-comment-row input {
+    flex: 1; min-width: 0; border: 1px solid #e5e5e5; border-radius: 16px;
+    padding: 7px 12px; font-size: 14px; outline: none;
+  }
+  .moment-comment-row input:focus { border-color: #07C160; }
+  .moment-comment-row button {
+    flex: none; border: none; background: #07C160; color: #fff; border-radius: 16px;
+    padding: 0 14px; font-size: 14px; cursor: pointer;
+  }
+  #momentMoreWrap { width: 100%; max-width: 560px; padding: 14px 16px; }
+  #momentMoreWrap .btn-ghost { width: 100%; }
+  .moment-empty { color: #999; font-size: 14px; text-align: center; padding: 48px 20px; }
+  /* ============ 用户资料页（点头像进：头像 + 昵称 + UID + 签名 + 他的朋友圈） ============ */
+  #userProfileView {
+    display: none; flex: 1; min-width: 0; background: #F2F3F5; overflow-y: auto;
+    flex-direction: column; align-items: center; padding: 0 0 20px;
+  }
+  #app.tab-profile #main { display: none; }
+  #app.tab-profile #sidebar { display: none; }
+  #app.tab-profile #userProfileView { display: flex; }
+  .up-head {
+    width: 100%; max-width: 560px; background: #fff; padding: 16px 16px 18px;
+    display: flex; flex-direction: column; align-items: center; text-align: center;
+    border-bottom: 1px solid #eee;
+  }
+  .up-back {
+    align-self: flex-start; border: none; background: none; cursor: pointer;
+    font-size: 15px; color: #576B95; padding: 2px 0 8px;
+  }
+  .up-head .avatar { width: 72px; height: 72px; font-size: 28px; }
+  #upAvatar .avatar { width: 72px; height: 72px; font-size: 28px; }
+  .up-name { font-size: 19px; font-weight: 600; margin-top: 10px; word-break: break-all; }
+  .up-realname { font-size: 13px; color: #999; margin-top: 4px; }
+  .up-uid { font-size: 13px; color: #999; margin-top: 4px; }
+  .up-wxid { font-size: 13px; color: #999; margin-top: 4px; }
+  .up-region { font-size: 13px; color: #999; margin-top: 4px; }
+  .up-sig { font-size: 13px; color: #888; margin-top: 8px; word-break: break-word; }
+  /* 介绍页顶行：‹ 返回在左，… 在右（v12，微信好友资料页样式） */
+  .up-toprow { width: 100%; display: flex; justify-content: space-between; align-items: center; }
+  .up-more {
+    border: none; background: none; cursor: pointer; font-size: 20px; font-weight: 700;
+    color: #333; padding: 2px 4px 8px; letter-spacing: 2px; line-height: 1;
+  }
+  /* 介绍页三行入口：朋友资料 / 权限 / 朋友圈（v12） */
+  .up-rows { width: 100%; margin-top: 14px; border-top: 1px solid #eee; }
+  .up-row {
+    display: flex; align-items: center; width: 100%; border: none; background: #fff;
+    padding: 13px 2px; cursor: pointer; font-size: 15px; color: #222; text-align: left;
+  }
+  .up-row + .up-row { border-top: 1px solid #f2f2f2; }
+  .up-row-label { flex: none; }
+  .up-row-val { flex: 1; text-align: right; font-size: 13px; color: #999; margin-right: 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .up-chev { flex: none; color: #bbb; font-size: 16px; }
+  /* 介绍页发消息 / 编辑资料按钮（v12）：微信式通栏白底按钮 */
+  .up-msg-btn {
+    width: 100%; margin-top: 14px; border: none; border-top: 1px solid #eee; border-bottom: 1px solid #eee;
+    background: #fff; padding: 13px 0; font-size: 16px; color: #576B95; cursor: pointer;
+  }
+  .up-msg-btn:active { background: #f7f7f7; }
+  /* 资料页 … 菜单（v12）：与 + 号菜单同款深色气泡 */
+  #upMoreMenu {
+    position: fixed; z-index: 200; display: none;
+    background: rgba(0,0,0,0.88); border-radius: 10px; padding: 4px 0;
+    min-width: 150px; box-shadow: 0 6px 24px rgba(0,0,0,0.25);
+  }
+  #upMoreMenu.open { display: block; }
+  #upMoreMenu button {
+    display: flex; align-items: center; gap: 10px; width: 100%;
+    border: none; background: none; color: #fff; font-size: 15px;
+    padding: 11px 16px; cursor: pointer; text-align: left;
+  }
+  #upMoreMenu button:hover { background: rgba(255,255,255,0.12); }
+  #upMoreMenu .mi { font-size: 17px; }
+  /* 朋友资料弹窗里的详情行（v12） */
+  .fi-line { font-size: 14px; color: #333; margin: 6px 0; word-break: break-word; text-align: left; }
+  #fiAvatar { margin-bottom: 8px; }
+  #fiAvatar .avatar { width: 64px; height: 64px; font-size: 26px; }
+  .perm-check { display: block; text-align: left; font-size: 15px; color: #222; margin: 14px 0 18px; cursor: pointer; }
+  .perm-check input { margin-right: 8px; }
+  .up-notice { font-size: 14px; color: #999; text-align: center; padding: 32px 20px; }
+  #upMomentList { width: 100%; max-width: 560px; }
+  #upMomentMoreWrap { width: 100%; max-width: 560px; padding: 14px 16px; }
+  #upMomentMoreWrap .btn-ghost { width: 100%; }
+  /* ============ 某人的朋友圈整页（v12.1：介绍页点“朋友圈”进；只显示这一个人） ============ */
+  #userMomentsView {
+    display: none; flex: 1; min-width: 0; background: #F2F3F5; overflow-y: auto;
+    flex-direction: column; align-items: center; padding: 0 0 20px;
+  }
+  #app.tab-usermoments #main { display: none; }
+  #app.tab-usermoments #sidebar { display: none; }
+  #app.tab-usermoments #userMomentsView { display: flex; }
+  .um-back {
+    border: none; background: none; cursor: pointer;
+    font-size: 15px; color: #576B95; padding: 2px 0; flex: none;
+  }
+  .um-head-spacer { width: 48px; flex: none; }
+  #umMomentList { width: 100%; max-width: 560px; }
+  #umMomentMoreWrap { width: 100%; max-width: 560px; padding: 14px 16px; }
+  #umMomentMoreWrap .btn-ghost { width: 100%; }
+  /* 可点的头像（聊天 / 通讯录 / 朋友圈 / 群资料四处）：鼠标变手形 */
+  .avatar[data-user-id] { cursor: pointer; }
+  /* 发朋友圈弹窗：图片预览九宫格 */
+  .moment-previews { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 4px 0 12px; }
+  .moment-preview { position: relative; aspect-ratio: 1; }
+  .moment-preview img { width: 100%; height: 100%; object-fit: cover; border-radius: 6px; display: block; }
+  .moment-preview .rm {
+    position: absolute; top: -6px; right: -6px; width: 20px; height: 20px; border-radius: 50%;
+    border: none; background: rgba(0,0,0,.6); color: #fff; font-size: 12px; line-height: 1;
+    cursor: pointer; display: flex; align-items: center; justify-content: center; padding: 0;
+  }
+  #momentModal textarea { width: 100%; min-height: 110px; resize: vertical; }
+  /* 启动加载遮罩：查登录态期间不让聊天页闪一下 */
+  #boot {
+    position: fixed; inset: 0; z-index: 40; background: #F2F3F5;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px;
+  }
+  #boot .logo {
+    width: 56px; height: 56px; border-radius: 14px; background: #07c160;
+    color: #fff; font-size: 28px; display: flex; align-items: center; justify-content: center;
+  }
+  #boot h2 { font-size: 20px; }
+  #boot p { color: #999; font-size: 13px; }
+
+  /* ============ v13：搜索 / 长按菜单 / 引用 / @ / 公告 / 视频朋友圈 / 黑名单 ============ */
+  /* 搜索视图（与朋友圈整页同款全屏视图） */
+  #searchView {
+    display: none; flex: 1; min-width: 0; background: #F2F3F5; overflow-y: auto;
+    flex-direction: column; align-items: center; padding: 0 0 20px;
+  }
+  #app.tab-search #main { display: none; }
+  #app.tab-search #sidebar { display: none; }
+  #app.tab-search #searchView { display: flex; }
+  .search-head {
+    position: sticky; top: 0; z-index: 5; width: 100%; max-width: 560px;
+    display: flex; align-items: center; gap: 10px;
+    background: #fff; padding: 12px 16px; border-bottom: 1px solid #eee;
+  }
+  .search-head input {
+    flex: 1; min-width: 0; border: none; outline: none; background: #f0f0f0;
+    border-radius: 8px; padding: 9px 12px; font-size: 15px;
+  }
+  .search-head .um-back { flex: none; }
+  #searchViewResults { width: 100%; max-width: 560px; }
+  .search-group-title {
+    padding: 14px 16px 6px; font-size: 13px; color: #999;
+  }
+  .search-row-item {
+    display: flex; align-items: center; gap: 10px; width: 100%;
+    border: none; background: #fff; padding: 11px 16px; cursor: pointer;
+    font-size: 15px; color: #222; text-align: left; border-bottom: 1px solid #f2f2f2;
+  }
+  .search-row-item:active { background: #f7f7f7; }
+  .search-row-item .s-main { flex: 1; min-width: 0; }
+  .search-row-item .s-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .search-row-item .s-sub { font-size: 12px; color: #aaa; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: 2px; }
+  .search-row-item .avatar { width: 36px; height: 36px; font-size: 15px; flex: none; }
+  .search-empty { color: #999; font-size: 14px; text-align: center; padding: 48px 20px; }
+  /* 聊天列表顶部的搜索入口（假输入框，点进搜索页） */
+  .room-search-entry {
+    margin: 0 12px 8px; border: none; background: #f0f0f0; border-radius: 8px;
+    padding: 8px 12px; font-size: 14px; color: #999; text-align: center; cursor: pointer;
+  }
+  /* 统一长按/右键菜单（消息 + 房间行共用，与 + 号菜单同款深色气泡） */
+  #ctxMenu {
+    position: fixed; z-index: 300; display: none;
+    background: rgba(0,0,0,0.88); border-radius: 10px; padding: 4px 0;
+    min-width: 150px; box-shadow: 0 6px 24px rgba(0,0,0,0.25);
+  }
+  #ctxMenu.open { display: block; }
+  #ctxMenu button {
+    display: flex; align-items: center; gap: 10px; width: 100%;
+    border: none; background: none; color: #fff; font-size: 15px;
+    padding: 11px 16px; cursor: pointer; text-align: left;
+  }
+  #ctxMenu button:hover { background: rgba(255,255,255,0.12); }
+  #ctxMenu button + button { border-top: 1px solid rgba(255,255,255,0.12); }
+  /* 房间行：置顶图标 / 免打扰图标 / @我标记 / 免打扰未读（灰色） */
+  .room-row .pin-icon { flex: none; font-size: 12px; color: #999; }
+  .room-row .mute-icon { flex: none; font-size: 13px; color: #999; }
+  .room-row .mention-tag {
+    flex: none; font-size: 11px; color: #FA5151; border: 1px solid #FA5151;
+    border-radius: 4px; padding: 0 4px; line-height: 16px;
+  }
+  .unread-badge.muted { background: #c8c8c8; }
+  /* 引用预览条（输入框上方） */
+  #quoteBar {
+    display: none; align-items: center; gap: 8px; margin: 0 12px 8px;
+    background: #f7f7f8; border-left: 3px solid #2563EB; border-radius: 6px;
+    padding: 7px 10px; font-size: 13px; color: #555;
+  }
+  #quoteBar.on { display: flex; }
+  #quoteBar .q-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #quoteBar .q-close { border: none; background: none; cursor: pointer; font-size: 16px; color: #999; padding: 0 2px; flex: none; }
+  /* @ 成员弹出列表（输入框上方） */
+  #mentionPopup {
+    display: none; position: absolute; left: 12px; right: 12px; bottom: 100%;
+    margin-bottom: 6px; background: #fff; border: 1px solid #e5e5e5; border-radius: 10px;
+    box-shadow: 0 6px 24px rgba(0,0,0,0.15); max-height: 220px; overflow-y: auto; z-index: 30;
+  }
+  #mentionPopup.on { display: block; }
+  #mentionPopup .mp-item {
+    display: flex; align-items: center; gap: 10px; width: 100%;
+    border: none; background: #fff; padding: 9px 12px; cursor: pointer;
+    font-size: 15px; color: #222; text-align: left;
+  }
+  #mentionPopup .mp-item:hover { background: #f2f3f5; }
+  #mentionPopup .mp-item .avatar { width: 32px; height: 32px; font-size: 14px; flex: none; }
+  /* 输入框容器要能放 @ 弹出层 */
+  #composer { position: relative; }
+  /* 群公告横幅（群名下方，点一下展开看全文） */
+  #announceBanner {
+    display: none; width: 100%; background: #FFF7E6; border-bottom: 1px solid #FFE7BA;
+    color: #874D00; font-size: 13px; padding: 7px 14px; cursor: pointer;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  #announceBanner.on { display: block; }
+  #announceBanner.expanded { white-space: normal; word-break: break-word; }
+  /* 消息里的引用块（气泡上方） */
+  .reply-quote {
+    font-size: 12px; opacity: 0.85; border-left: 3px solid rgba(128,128,128,0.5);
+    padding: 2px 0 2px 8px; margin-bottom: 5px; cursor: pointer;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 260px;
+  }
+  .msg-row.sent .reply-quote { border-left-color: rgba(255,255,255,0.6); }
+  .reply-quote .rq-nick { font-weight: 600; }
+  /* 消息里的 @ 高亮 */
+  .mention-hl { color: #2563EB; font-weight: 600; }
+  .msg-row.sent .mention-hl { color: #BFE0FF; }
+  /* 撤回占位（系统样式，居中灰字） */
+  .msg-recalled {
+    text-align: center; font-size: 13px; color: #999; padding: 2px 0;
+  }
+  .msg-row.flash { animation: msgFlash 1.2s ease; }
+  @keyframes msgFlash { 0% { background: rgba(37,99,235,0.18); } 100% { background: transparent; } }
+  /* 朋友圈视频 */
+  .moment-video { width: 100%; max-height: 320px; border-radius: 6px; background: #000; display: block; margin-top: 8px; }
+  .moment-preview video { width: 100%; height: 100%; object-fit: cover; border-radius: 6px; display: block; }
+  /* 转发选择器里的房间行 */
+  .fwd-row {
+    display: flex; align-items: center; gap: 10px; width: 100%;
+    border: none; background: #fff; padding: 10px 4px; cursor: pointer;
+    font-size: 15px; color: #222; text-align: left; border-bottom: 1px solid #f2f2f2;
+  }
+  .fwd-row input { flex: none; }
+  .fwd-row .avatar { width: 36px; height: 36px; font-size: 15px; flex: none; }
+  /* 群资料里的群公告行 */
+  .gi-announce {
+    width: 100%; text-align: left; background: #FFF7E6; border: 1px solid #FFE7BA;
+    border-radius: 8px; padding: 10px 12px; margin-top: 12px; font-size: 14px; color: #874D00;
+    word-break: break-word; white-space: pre-wrap; cursor: pointer;
+  }
+  .gi-announce .gi-announce-label { font-size: 12px; color: #B7791F; display: block; margin-bottom: 4px; }
+  .gi-announce-edit { width: 100%; margin-top: 12px; }
+  .gi-announce-edit textarea {
+    width: 100%; min-height: 72px; resize: vertical; border: 1px solid #e5e5e5;
+    border-radius: 8px; padding: 8px 10px; font-size: 14px; outline: none;
+  }
+  /* “我”页的黑名单入口 + 黑名单视图 */
+  .me-row {
+    display: flex; align-items: center; width: min(360px, 100%); border: none; background: #fff;
+    border-radius: 12px; padding: 14px 16px; cursor: pointer; font-size: 15px; color: #222;
+    text-align: left; margin-top: 12px;
+  }
+  .me-row-label { flex: 1; }
+  .me-row .up-chev { color: #bbb; font-size: 16px; }
+  #blockedView {
+    display: none; flex: 1; min-width: 0; background: #F2F3F5; overflow-y: auto;
+    flex-direction: column; align-items: center; padding: 0 0 20px;
+  }
+  #app.tab-blocked #main { display: none; }
+  #app.tab-blocked #sidebar { display: none; }
+  #app.tab-blocked #blockedView { display: flex; }
+  #blockedList { width: 100%; max-width: 560px; }
+  .blocked-row {
+    display: flex; align-items: center; gap: 10px; background: #fff;
+    padding: 11px 16px; border-bottom: 1px solid #f2f2f2;
+  }
+  .blocked-row .avatar { width: 36px; height: 36px; font-size: 15px; flex: none; }
+  .blocked-row .b-name { flex: 1; min-width: 0; font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .blocked-row button {
+    flex: none; border: 1px solid #e5e5e5; background: #fff; border-radius: 14px;
+    padding: 5px 12px; font-size: 13px; color: #576B95; cursor: pointer;
+  }
+
+  /* ============ 左侧边栏（桌面） ============ */
+  #sidebar {
+    width: 300px; flex: none; background: #fff;
+    border-right: 1px solid #e5e5e5;
+    display: flex; flex-direction: column; height: 100%;
+  }
+  .room-card { display: flex; gap: 12px; padding: 18px 16px 14px; align-items: center; }
+  .room-avatar {
+    width: 48px; height: 48px; border-radius: 10px; flex: none;
+    background: #07c160; color: #fff; font-size: 24px;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .room-card .name { font-size: 17px; font-weight: 600; }
+  .room-card .sub { font-size: 12px; color: #999; margin-top: 3px; }
+  .search { padding: 0 12px 10px; }
+  .search input {
+    width: 100%; border: none; outline: none; background: #f0f0f0;
+    border-radius: 8px; padding: 8px 12px; font-size: 14px;
+  }
+  .side-title {
+    padding: 8px 16px 4px; font-size: 12px; color: #999;
+    display: flex; justify-content: space-between;
+  }
+  #chatPanel, #contactsPanel { flex: 1; display: flex; flex-direction: column; min-height: 0; overflow-y: auto; }
+  .side-actions { display: flex; gap: 8px; padding: 10px 12px 4px; flex: none; }
+  .side-action {
+    flex: 1; border: 1px solid #e5e5e5; background: #f7f7f8; border-radius: 8px;
+    font-size: 13px; padding: 8px 0; cursor: pointer; color: #333;
+  }
+  .side-action:hover { background: #eef4ff; border-color: #2563EB; color: #2563EB; }
+  .side-action:disabled { color: #bbb; cursor: default; background: #f7f7f8; border-color: #e5e5e5; }
+  /* 房间列表 */
+  .room-row {
+    display: flex; align-items: center; gap: 10px;
+    padding: 10px 16px; cursor: pointer;
+  }
+  .room-row:hover { background: #F2F3F5; }
+  .room-row.active { background: #eef4ff; }
+  .room-row .uinfo { flex: 1; min-width: 0; }
+  .room-row .uname { font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .room-row .usig { font-size: 12px; color: #aaa; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: 1px; }
+  .room-icon {
+    width: 36px; height: 36px; border-radius: 10px; flex: none;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 18px; color: #fff; background: #2563EB;
+  }
+  .room-icon.official { background: #07c160; }
+  .room-icon.match { background: #722ed1; }
+  .badge-official {
+    font-size: 10px; color: #07c160; border: 1px solid #07c160; border-radius: 4px;
+    padding: 0 4px; margin-left: 4px; vertical-align: 1px;
+  }
+  .badge-type { font-size: 11px; color: #999; flex: none; }
+  /* 通讯录：搜索结果、申请卡片、好友行 */
+  .search-row { display: flex; gap: 6px; padding: 10px 12px 4px; flex: none; }
+  .search-row input {
+    flex: 1; border: none; outline: none; background: #f0f0f0; min-width: 0;
+    border-radius: 8px; padding: 8px 12px; font-size: 14px;
+  }
+  .search-row button {
+    flex: none; border: none; border-radius: 8px; background: #2563EB;
+    color: #fff; font-size: 14px; padding: 0 14px; cursor: pointer;
+  }
+  .req-card {
+    margin: 6px 12px; padding: 10px 12px; border: 1px solid #e5e5e5; border-radius: 10px;
+    background: #fff;
+  }
+  .req-card .req-head { display: flex; align-items: center; gap: 8px; }
+  .req-card .req-head .uinfo { flex: 1; min-width: 0; }
+  .req-card .req-head .uname { font-size: 14px; font-weight: 600; }
+  .req-card .req-head .uid { font-size: 12px; color: #aaa; }
+  .req-card .req-msg {
+    font-size: 13px; color: #555; background: #f7f7f8; border-radius: 8px;
+    padding: 8px 10px; margin: 8px 0; word-break: break-word;
+  }
+  .req-card .req-actions { display: flex; gap: 8px; }
+  .req-card .req-actions button {
+    flex: 1; border: none; border-radius: 8px; font-size: 14px; padding: 7px 0; cursor: pointer;
+  }
+  .req-card .btn-accept { background: #2563EB; color: #fff; }
+  .req-card .btn-decline { background: #f0f0f0; color: #555; }
+  .req-card .req-wait { font-size: 12px; color: #999; text-align: center; padding: 2px 0; }
+  .friend-row { cursor: pointer; }
+  .uid-line { font-size: 12px; color: #aaa; }
+  /* 打招呼 / 建群 / 匹配弹窗里的输入 */
+  .modal textarea {
+    width: 100%; border: 1px solid #ddd; border-radius: 10px;
+    padding: 10px 12px; font-size: 15px; outline: none; margin-bottom: 12px;
+    resize: none; min-height: 64px; font-family: inherit;
+  }
+  .modal textarea:focus { border-color: #74a9ff; }
+  .modal .check-list { text-align: left; max-height: 220px; overflow-y: auto; margin-bottom: 12px; }
+  .modal .check-row {
+    display: flex; align-items: center; gap: 10px; padding: 8px 4px; cursor: pointer;
+    border-bottom: 1px solid #f2f2f2;
+  }
+  .modal .check-row .uname { font-size: 15px; }
+  .match-spin { font-size: 40px; margin: 8px 0 4px; animation: spin 1.2s linear infinite; display: inline-block; }
+  @keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+  .user-row {
+    display: flex; align-items: center; gap: 10px;
+    padding: 9px 16px; cursor: default;
+  }
+  .user-row:hover { background: #F2F3F5; }
+  .user-row .uinfo { flex: 1; min-width: 0; }
+  .user-row .uname { font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .user-row .usig { font-size: 12px; color: #aaa; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: 1px; }
+  .user-row .online-tag { font-size: 12px; color: #07c160; flex: none; display: flex; align-items: center; gap: 4px; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: #07c160; display: inline-block; }
+  .empty-tip { padding: 16px; font-size: 13px; color: #aaa; text-align: center; }
+
+  /* 圆头像（昵称首字 + 哈希取色 / 图片头像） */
+  .avatar {
+    border-radius: 50%; color: #fff; flex: none;
+    display: flex; align-items: center; justify-content: center;
+    font-weight: 500; user-select: none;
+  }
+  .avatar.lg { width: 36px; height: 36px; font-size: 15px; }
+  .avatar.sm { width: 28px; height: 28px; font-size: 12px; }
+  img.avatar { object-fit: cover; display: block; }
+
+  /* ============ 右侧主聊天区 ============ */
+  #main { flex: 1; display: flex; flex-direction: column; min-width: 0; height: 100%; }
+  .chat-head {
+    flex: none; background: #fff; border-bottom: 1px solid #e5e5e5;
+    padding: 12px 16px; display: flex; align-items: center; gap: 10px;
+  }
+  /* 移动端聊天页返回按钮（仅手机进房间后显示） */
+  .chat-head .back-btn {
+    display: none; border: none; background: none;
+    cursor: pointer; padding: 2px 4px; color: #555;
+    align-items: center; justify-content: center;
+  }
+  .chat-head .back-btn svg { width: 22px; height: 22px; display: block; }
+  .chat-head .title { font-size: 17px; font-weight: 600; }
+  .chat-head .count { font-size: 13px; color: #999; }
+  .chat-head .status { margin-left: auto; font-size: 12px; color: #999; }
+  .chat-head .status.online { color: #07c160; }
+  /* 顶栏账号区 */
+  #authArea { display: flex; align-items: center; gap: 8px; }
+  .auth-btn {
+    border: 1px solid #2563EB; background: #fff; color: #2563EB;
+    border-radius: 999px; font-size: 13px; padding: 6px 14px; cursor: pointer;
+  }
+  .auth-btn:hover { background: #eef4ff; }
+  .user-chip {
+    display: flex; align-items: center; gap: 7px; border: none; background: none;
+    cursor: pointer; padding: 2px 4px; border-radius: 999px; font-size: 14px; color: #222;
+  }
+  .user-chip:hover { background: #f0f0f0; }
+  .user-chip .uname { max-width: 90px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  #msgs {
+    flex: 1; overflow-y: auto; padding: 16px 18px;
+    display: flex; flex-direction: column;
+  }
+  .time-sep {
+    align-self: center; font-size: 12px; color: #aaa;
+    margin: 4px 0 12px; text-align: center;
+  }
+  .msg-row { display: flex; gap: 8px; margin-bottom: 14px; max-width: 100%; }
+  .msg-row.recv { justify-content: flex-start; }
+  .msg-row.sent { justify-content: flex-end; }
+  .msg-body { display: flex; flex-direction: column; max-width: 70%; min-width: 0; }
+  .msg-row.sent .msg-body { align-items: flex-end; }
+  .msg-body .nick { font-size: 12px; color: #999; margin: 0 2px 4px; }
+  .bubble {
+    padding: 9px 13px; border-radius: 12px; line-height: 1.55;
+    word-break: break-word; white-space: pre-wrap; font-size: 15px;
+  }
+  .msg-row.recv .bubble { background: #fff; border: 1px solid #e8e8e8; border-top-left-radius: 4px; }
+  .msg-row.sent .bubble { background: #2563EB; color: #fff; border-top-right-radius: 4px; }
+  .sys, .err {
+    align-self: center; font-size: 12px; border-radius: 999px;
+    padding: 3px 12px; margin: 2px 0 12px; max-width: 92%; text-align: center;
+  }
+  .sys { color: #999; background: #e9e9e9; }
+  .err { color: #c92a2a; background: #ffe3e3; }
+
+  /* 底部输入区：[+] 面板与表情面板（在输入栏上方弹出） */
+  #plusPanel {
+    flex: none; background: #fff; border-top: 1px solid #f0f0f0;
+    padding: 10px 12px; display: none; gap: 8px;
+  }
+  #plusPanel.open { display: flex; }
+  #plusPanel button {
+    flex: 1; border: 1px solid #ececec; background: #f7f7f8; border-radius: 12px;
+    padding: 10px 0; cursor: pointer; font-size: 14px; color: #333;
+    display: flex; flex-direction: column; align-items: center; gap: 4px;
+  }
+  #plusPanel button .pi { font-size: 22px; line-height: 1; }
+  #plusPanel button:disabled { opacity: .35; cursor: default; }
+  /* 表情面板：分类切换行 + 可滚动网格 */
+  #emojiPanel {
+    flex: none; background: #fff; border-top: 1px solid #f0f0f0;
+    display: none; flex-direction: column; max-height: 220px;
+  }
+  #emojiPanel.open { display: flex; }
+  #emojiCats {
+    flex: none; display: flex; gap: 2px; padding: 6px 8px 0;
+    border-bottom: 1px solid #f0f0f0; overflow-x: auto;
+  }
+  #emojiCats button {
+    flex: none; border: none; background: none; font-size: 13px; color: #888;
+    padding: 6px 8px; cursor: pointer; border-bottom: 2px solid transparent; white-space: nowrap;
+  }
+  #emojiCats button.active { color: #07C160; border-bottom-color: #07C160; }
+  #emojiGrid {
+    flex: 1; overflow-y: auto; padding: 8px 10px;
+    display: grid; grid-template-columns: repeat(8, 1fr); gap: 2px;
+  }
+  #emojiGrid button {
+    border: none; background: none; font-size: 24px; cursor: pointer;
+    padding: 6px 0; border-radius: 8px; line-height: 1.2;
+  }
+  #emojiGrid button:hover { background: #f0f0f0; }
+  /* 视觉隐藏的文件选择框（display:none 的 input 在部分手机浏览器上点不开，改用 1px 透明） */
+  .file-input-hidden {
+    position: absolute; width: 1px; height: 1px; opacity: 0; overflow: hidden;
+  }
+  /* 录音条（录音中显示：红点闪烁 + 计时 + 取消/完成） */
+  #recBar {
+    flex: none; background: #fff; border-top: 1px solid #ffe3e3;
+    padding: 8px 12px; display: none; align-items: center; gap: 8px;
+  }
+  #recBar.on { display: flex; }
+  #recBar .rec-dot {
+    width: 10px; height: 10px; border-radius: 50%; background: #f5222d; flex: none;
+    animation: recblink 1s ease-in-out infinite;
+  }
+  @keyframes recblink { 0%, 100% { opacity: 1; } 50% { opacity: .25; } }
+  #recBar #recTime { font-size: 15px; font-weight: 600; color: #f5222d; font-variant-numeric: tabular-nums; }
+  #recBar .rec-hint { font-size: 12px; color: #999; flex: 1; }
+  #recBar button {
+    border: 1px solid #ddd; background: #fff; border-radius: 8px;
+    font-size: 13px; padding: 6px 12px; cursor: pointer;
+  }
+  #recBar #recStop { border-color: #2563EB; background: #2563EB; color: #fff; }
+  /* 图片消息气泡 */
+  .bubble .msg-img {
+    display: block; max-width: 220px; max-height: 280px; border-radius: 8px;
+    cursor: zoom-in; object-fit: contain; background: #f2f2f2;
+  }
+  /* 语音条气泡：播放按钮 + 进度条 + 时长 */
+  .bubble .voice-msg { display: flex; align-items: center; gap: 8px; min-width: 150px; }
+  .bubble .voice-play {
+    flex: none; width: 32px; height: 32px; border-radius: 50%; border: none;
+    background: rgba(255,255,255,.25); color: #fff; font-size: 14px; cursor: pointer;
+    display: flex; align-items: center; justify-content: center; line-height: 1;
+  }
+  .msg-row.recv .bubble .voice-play { background: #eef4ff; color: #2563EB; }
+  .bubble .voice-bar {
+    flex: 1; height: 4px; border-radius: 2px; background: rgba(255,255,255,.35);
+    cursor: pointer; min-width: 60px;
+  }
+  .msg-row.recv .bubble .voice-bar { background: #e5e5e5; }
+  .bubble .voice-fill {
+    height: 100%; width: 0; border-radius: 2px; background: #fff;
+  }
+  .msg-row.recv .bubble .voice-fill { background: #2563EB; }
+  .bubble .voice-dur { flex: none; font-size: 12px; font-variant-numeric: tabular-nums; }
+  /* 视频消息气泡：<video> 播放器（带 controls，不自动有声播放） */
+  .bubble .msg-video {
+    display: block; max-width: 220px; max-height: 280px; border-radius: 8px;
+    background: #000; outline: none;
+  }
+  .bubble .msg-video-size { font-size: 11px; opacity: .75; margin-top: 4px; }
+  /* 文件消息气泡：文件卡片（图标 + 原始文件名 + 大小），点按下载 */
+  .bubble .file-msg {
+    display: flex; align-items: center; gap: 10px; min-width: 180px; max-width: 260px;
+    text-decoration: none; color: inherit; padding: 2px 0;
+  }
+  .bubble .file-icon { flex: none; font-size: 28px; line-height: 1; }
+  .bubble .file-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+  .bubble .file-name { font-size: 14px; word-break: break-all; }
+  .bubble .file-size { font-size: 12px; opacity: .75; }
+  /* 图片灯箱 */
+  #lightbox {
+    position: fixed; inset: 0; background: rgba(0,0,0,.88); z-index: 50;
+    display: none; align-items: center; justify-content: center; cursor: zoom-out;
+  }
+  #lightbox.on { display: flex; }
+  #lightbox img { max-width: 94vw; max-height: 94vh; object-fit: contain; border-radius: 4px; }
+  /* 输入栏：一条圆角胶囊（浅灰底），左 [+] 中输入框 右麦克风/发送 */
+  #composer {
+    flex: none; padding: 8px 12px 12px;
+    padding-bottom: calc(12px + env(safe-area-inset-bottom));
+    background: #fff;
+  }
+  #capsule {
+    display: flex; align-items: center; gap: 2px;
+    background: #F2F3F5; border-radius: 999px;
+    padding: 4px 6px;
+  }
+  #capsule:focus-within { background: #eceef0; }
+  #plusBtn, #voiceBtn, #capsuleEmojiBtn {
+    flex: none; width: 34px; height: 34px; border: none; background: none;
+    border-radius: 50%; cursor: pointer; color: #333;
+    display: flex; align-items: center; justify-content: center; line-height: 1;
+  }
+  #plusBtn:hover, #voiceBtn:hover, #capsuleEmojiBtn:hover { background: #e4e6e8; }
+  #plusBtn:disabled, #voiceBtn:disabled, #capsuleEmojiBtn:disabled { opacity: .35; cursor: default; }
+  #plusBtn svg { width: 22px; height: 22px; }
+  #voiceBtn svg { width: 21px; height: 21px; }
+  #capsuleEmojiBtn span { font-size: 22px; line-height: 1; }
+  #input {
+    flex: 1; border: none; outline: none; background: transparent;
+    padding: 8px 6px; font-size: 15px; min-width: 0;
+  }
+  #input::placeholder { color: #999; }
+  #send {
+    flex: none; border: none; border-radius: 999px; background: #07C160;
+    color: #fff; font-size: 14px; padding: 7px 14px; cursor: pointer; margin-right: 2px;
+  }
+  #send:disabled { background: #a5c8f0; cursor: default; }
+
+  /* ============ 弹窗（注册 / 登录 / 资料） ============ */
+  .modal {
+    position: fixed; inset: 0; background: rgba(245,245,245,.98);
+    display: none; align-items: center; justify-content: center; z-index: 30;
+  }
+  .modal.open { display: flex; }
+  .modal .card {
+    background: #fff; border: 1px solid #e5e5e5; border-radius: 16px;
+    padding: 28px 24px; width: min(340px, 88vw); text-align: center;
+    max-height: 92dvh; overflow-y: auto;
+  }
+  .modal .logo {
+    width: 56px; height: 56px; border-radius: 14px; background: #07c160;
+    color: #fff; font-size: 28px; margin: 0 auto 14px;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .modal h2 { font-size: 20px; margin-bottom: 6px; }
+  .modal p.sub { font-size: 13px; color: #888; margin-bottom: 18px; }
+  .modal input[type=text], .modal input[type=password] {
+    width: 100%; border: 1px solid #ddd; border-radius: 10px;
+    padding: 10px 12px; font-size: 16px; outline: none; margin-bottom: 12px;
+  }
+  .modal input:focus { border-color: #74a9ff; }
+  .btn-primary {
+    width: 100%; border: none; border-radius: 10px; background: #2563EB;
+    color: #fff; font-size: 16px; padding: 11px 0; cursor: pointer;
+  }
+  .btn-primary:disabled { background: #a5c8f0; cursor: default; }
+  .btn-ghost {
+    width: 100%; border: 1px solid #ddd; border-radius: 10px; background: #fff;
+    color: #555; font-size: 15px; padding: 10px 0; cursor: pointer; margin-top: 10px;
+  }
+  .modal .hint { margin-top: 10px; font-size: 12px; color: #c92a2a; min-height: 16px; }
+  .modal .hint.ok { color: #07c160; }
+  .modal .switch { margin-top: 12px; font-size: 13px; color: #888; }
+  .modal .switch a { color: #2563EB; cursor: pointer; text-decoration: none; }
+  .modal .close-x {
+    position: absolute; top: 14px; right: 18px; border: none; background: none;
+    font-size: 22px; color: #999; cursor: pointer; line-height: 1;
+  }
+  .modal .card { position: relative; }
+  #tsWidget { display: flex; justify-content: center; margin-bottom: 12px; min-height: 0; }
+  /* 资料页头像 */
+  #profileAvatar {
+    width: 72px; height: 72px; margin: 0 auto 16px; cursor: pointer; position: relative;
+  }
+  #profileAvatar .avatar { width: 72px; height: 72px; font-size: 28px; }
+  #profileAvatar .cam {
+    position: absolute; right: -2px; bottom: -2px; width: 24px; height: 24px;
+    border-radius: 50%; background: #2563EB; color: #fff; font-size: 13px;
+    display: flex; align-items: center; justify-content: center;
+    border: 2px solid #fff;
+  }
+  .field-label { text-align: left; font-size: 13px; color: #888; margin: 2px 0 6px; }
+  .field-count { text-align: right; font-size: 11px; color: #bbb; margin: -6px 0 10px; }
+
+  /* ============ 聊天顶部群头像（仅群聊显示，点之进群资料） ============ */
+  .room-head-avatar {
+    flex: none; width: 36px; height: 36px; border-radius: 10px; cursor: pointer;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 18px; color: #fff; background: #2563EB; overflow: hidden;
+  }
+  .room-head-avatar img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .chat-head .title.clickable { cursor: pointer; }
+  .chat-head .title.clickable::after { content: ' ›'; color: #aaa; font-weight: 400; }
+  /* 房间列表里的群头像图片 */
+  img.room-icon { object-fit: cover; }
+
+  /* ============ 群资料弹窗 ============ */
+  .gi-avatar-wrap {
+    width: 72px; height: 72px; margin: 0 auto 10px; cursor: default; position: relative;
+  }
+  .gi-avatar-wrap .avatar { width: 72px; height: 72px; font-size: 28px; }
+  .gi-avatar-wrap.editable { cursor: pointer; }
+  .gi-avatar-wrap .cam {
+    position: absolute; right: -2px; bottom: -2px; width: 24px; height: 24px;
+    border-radius: 50%; background: #2563EB; color: #fff; font-size: 13px;
+    display: none; align-items: center; justify-content: center;
+    border: 2px solid #fff;
+  }
+  .gi-avatar-wrap.editable .cam { display: flex; }
+  .gi-name { font-size: 19px; font-weight: 600; text-align: center; word-break: break-word; }
+  .gi-meta { font-size: 13px; color: #999; text-align: center; margin: 6px 0 14px; }
+  .gi-sec { text-align: left; font-size: 13px; color: #888; margin: 14px 0 6px; }
+  .gi-members { text-align: left; max-height: 200px; overflow-y: auto; border: 1px solid #f0f0f0; border-radius: 10px; }
+  .gi-member {
+    display: flex; align-items: center; gap: 10px; padding: 8px 10px;
+    border-bottom: 1px solid #f7f7f8;
+  }
+  .gi-member:last-child { border-bottom: none; }
+  .gi-member .uinfo { flex: 1; min-width: 0; }
+  .gi-member .uname { font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .gi-member .usig { font-size: 12px; color: #aaa; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: 1px; }
+  .badge-owner {
+    font-size: 10px; color: #b7791f; background: #fff7e0; border: 1px solid #f0c94a;
+    border-radius: 4px; padding: 0 4px; margin-left: 4px; vertical-align: 1px;
+  }
+  .badge-admin {
+    font-size: 10px; color: #067647; background: #e6f7ee; border: 1px solid #7fd6a8;
+    border-radius: 4px; padding: 0 4px; margin-left: 4px; vertical-align: 1px;
+  }
+  .admin-btn {
+    flex: none; border: none; background: none; color: #07c160;
+    font-size: 13px; padding: 6px 8px; cursor: pointer; border-radius: 8px;
+  }
+  .admin-btn:hover { background: #e6f7ee; }
+  .kick-btn {
+    flex: none; border: none; background: none; color: #f5222d;
+    font-size: 13px; padding: 6px 8px; cursor: pointer; border-radius: 8px;
+  }
+  .kick-btn:hover { background: #fff1f0; }
+  .gi-row { display: flex; gap: 8px; }
+  .gi-row input {
+    flex: 1; border: 1px solid #ddd; border-radius: 10px; min-width: 0;
+    padding: 9px 12px; font-size: 14px; outline: none;
+  }
+  .gi-row input:focus { border-color: #74a9ff; }
+  .gi-row input[readonly] { background: #f7f7f8; color: #555; }
+  .gi-row .btn-primary { width: auto; flex: none; padding: 9px 16px; font-size: 14px; }
+  .gi-rename-row { display: none; margin-top: 10px; }
+  .gi-rename-row.open { display: flex; }
+  .gi-rename-btn {
+    border: none; background: none; color: #2563EB; font-size: 13px;
+    cursor: pointer; padding: 4px 8px; border-radius: 8px;
+  }
+  .gi-rename-btn:hover { background: #eef4ff; }
+  /* 加入群聊确认 */
+  .join-room { display: flex; flex-direction: column; align-items: center; gap: 6px; margin: 6px 0 16px; }
+  .join-room .avatar { width: 64px; height: 64px; font-size: 26px; }
+  .join-room .name { font-size: 18px; font-weight: 600; word-break: break-word; text-align: center; }
+  .join-room .meta { font-size: 13px; color: #999; }
+
+  /* ============ 宽屏（电脑）：显示左侧竖直图标栏 ============ */
+  @media (min-width: 769px) {
+    #rail { display: flex; }
+  }
+
+  /* ============ 窄屏（手机）：底部 tab 栏 + 列表/聊天两屏切换 ============ */
+  @media (max-width: 768px) {
+    #rail { display: none; }
+    #tabbar { display: flex; }
+    /* 列表态（未进房间）：侧栏变全屏列表，主聊天区隐藏 */
+    #app:not(.in-chat) #main { display: none; }
+    #app:not(.in-chat) #sidebar {
+      position: static; width: auto; flex: 1; min-width: 0;
+      transform: none; box-shadow: none; z-index: auto;
+    }
+    #app:not(.in-chat).tab-me #sidebar { display: none; }
+    #app:not(.in-chat).tab-me #meView { display: flex; }
+    #app:not(.in-chat).tab-discover #sidebar { display: none; }
+    #app:not(.in-chat).tab-discover #discoverView { display: flex; }
+    #app:not(.in-chat).tab-profile #sidebar { display: none; }
+    #app:not(.in-chat).tab-profile #userProfileView { display: flex; }
+    #app:not(.in-chat).tab-usermoments #sidebar { display: none; }
+    #app:not(.in-chat).tab-usermoments #userMomentsView { display: flex; }
+    #app:not(.in-chat).tab-search #sidebar { display: none; }
+    #app:not(.in-chat).tab-search #searchView { display: flex; }
+    #app:not(.in-chat).tab-blocked #sidebar { display: none; }
+    #app:not(.in-chat).tab-blocked #blockedView { display: flex; }
+    /* 聊天态（已进房间）：只显示主聊天区，隐藏列表与 tab 栏 */
+    #app.in-chat #sidebar { display: none; }
+    #app.in-chat #main { display: flex; }
+    #app.in-chat #meView { display: none; }
+    #app.in-chat #discoverView { display: none; }
+    #app.in-chat #userProfileView { display: none; }
+    #app.in-chat #userMomentsView { display: none; }
+    #app.in-chat #searchView { display: none; }
+    #app.in-chat #blockedView { display: none; }
+    /* 某人的朋友圈整页（v12.1）：手机端全屏页，隐藏底部 tab 栏 */
+    #app.tab-usermoments #tabbar { display: none; }
+    #app.in-chat #tabbar { display: none; }
+    #app.in-chat .back-btn { display: flex; }
+    .msg-body { max-width: 76%; }
+    #msgs { padding: 14px 12px; }
+    .avatar.lg { width: 34px; height: 34px; font-size: 14px; }
+    .user-chip .uname { max-width: 64px; }
+  }
