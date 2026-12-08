@@ -179,6 +179,7 @@
   var loginHint = document.getElementById('loginHint');
   var profileAvatarEl = document.getElementById('profileAvatar');
   var avatarFileEl = document.getElementById('avatarFile');
+  var profUidEl = document.getElementById('profUid'); // v36：编辑资料里管理员可改自己的 ID
   var profNameEl = document.getElementById('profName');
   var profSigEl = document.getElementById('profSig');
   var profRegionEl = document.getElementById('profRegion');
@@ -186,6 +187,8 @@
   var saveProfileBtn = document.getElementById('saveProfile');
   var logoutBtn = document.getElementById('logoutBtn');
   var profHint = document.getElementById('profHint');
+  var profileCanModerate = false; // v36：编辑资料弹窗打开时按本人资料接口的 can_moderate 判断
+  var profileUidCheckSeq = 0; // 防旧的权限查询结果覆盖新一次打开弹窗
   // v13 新增元素
   var roomSearchEntryEl = document.getElementById('roomSearchEntry');
   var roomFilterChipsEl = document.getElementById('roomFilterChips'); // Kombai 风格筛选 chips（全部/未读/群聊）
@@ -838,8 +841,10 @@
       showPanel('contacts');
       loadRequests(); loadFriends();
     } else if (tab === 'discover') {
+      showPanel('chat'); // v36：桌面端发现页左侧仍显示会话列表
       loadMoments(true);
     } else if (tab === 'me') {
+      showPanel('chat'); // v36：桌面端“我”页左侧仍显示会话列表
       renderMeView();
     }
     exitChatView();
@@ -978,6 +983,7 @@
     upMoreMenuEl.classList.remove('open');
     // 退出聊天视图（如果在聊天里），再切到资料页
     exitChatView();
+    showPanel('chat'); // v36：桌面端资料页左侧仍显示会话列表（从通讯录进来也一样）
     appEl.classList.remove('tab-chat', 'tab-contacts', 'tab-discover', 'tab-me', 'tab-usermoments');
     appEl.classList.add('tab-profile');
     // 头像 / 名字 / 微信号 / 地区 / 签名 / 三行 / 按钮先占位，再拉资料
@@ -2150,6 +2156,9 @@
       if (rooms[i].id === roomId) { r = rooms[i]; break; }
     }
     if (!r) return;
+    // v36：桌面端在“我/发现/资料页”等视图点左侧会话时，先切回聊天视图；
+    // 只 add in-chat 在桌面端压不过 tab-me 等视图类，右侧会停在原页面。
+    switchTab('chat');
     if (recState) stopRecording(false); // 切房间时取消正在录的语音
     stopVoice(); // 切房间时停掉正在播的语音
     hidePanels(); // 切房间时收起 [+] 面板与表情面板
@@ -3384,6 +3393,18 @@
     var av = profileAvatarEl.querySelector('.avatar');
     if (av) { av.style.width = '72px'; av.style.height = '72px'; av.style.fontSize = '28px'; }
   }
+  function renderProfileUidField() {
+    if (!me) return;
+    myUidLine.textContent = me.uid ? ('ID：' + me.uid) : '';
+    if (profileCanModerate) {
+      profUidEl.value = me.uid || '';
+      profUidEl.style.display = '';
+      myUidLine.style.display = 'none';
+    } else {
+      profUidEl.style.display = 'none';
+      myUidLine.style.display = '';
+    }
+  }
   function openProfile() {
     if (!me) return;
     profHint.textContent = '';
@@ -3393,9 +3414,26 @@
     profSigEl.value = me.signature || '';
     profRegionEl.value = me.region || '';
     sigCountEl.textContent = (me.signature || '').length;
-    myUidLine.textContent = me.uid ? ('ID：' + me.uid) : '';
+    // v36：先按已知的本人资料状态显示，再用同一个资料接口刷新 can_moderate；
+    // 普通用户始终只看到只读 ID，管理员确认后才出现输入框。
+    profileCanModerate = !!(profileUser && profileUser.is_self && profileUser.user_id === me.user_id && profileUser.can_moderate);
+    renderProfileUidField();
     showModal(profileModal);
     profNameEl.focus();
+    var checkSeq = ++profileUidCheckSeq;
+    var checkUserId = me.user_id;
+    saveProfileBtn.disabled = true;
+    apiGet('/api/user/profile?user_id=' + checkUserId).then(function (res) {
+      if (checkSeq !== profileUidCheckSeq || !me || me.user_id !== checkUserId) return;
+      if (res.status === 200 && res.body.ok) {
+        profileCanModerate = !!res.body.can_moderate;
+        if (res.body.user && res.body.user.uid) me.uid = res.body.user.uid;
+        renderProfileUidField();
+        renderMeView();
+      }
+    }).catch(function () {}).finally(function () {
+      if (checkSeq === profileUidCheckSeq) saveProfileBtn.disabled = false;
+    });
   }
   profSigEl.addEventListener('input', function () {
     sigCountEl.textContent = profSigEl.value.length;
@@ -3434,41 +3472,82 @@
       .finally(function () { avatarFileEl.value = ''; });
   });
   saveProfileBtn.addEventListener('click', function () {
+    if (!me) return;
     var name = profNameEl.value.trim();
     var sig = profSigEl.value;
     var region = profRegionEl.value.trim();
+    var uid = profileCanModerate ? profUidEl.value.trim() : '';
+    var uidChanged = profileCanModerate && uid !== String(me.uid || '');
     if (name.length < 1 || name.length > 20) {
       profHint.textContent = '显示名需 1-20 个字';
+      profHint.className = 'hint';
       return;
     }
     if (sig.length > 100) {
       profHint.textContent = '签名最多 100 个字';
+      profHint.className = 'hint';
       return;
     }
     if (region.length > 50) {
       profHint.textContent = '地区最多 50 个字';
+      profHint.className = 'hint';
+      return;
+    }
+    if (uidChanged && !isValidUID(uid)) {
+      profHint.textContent = 'ID 须为 4-10 位数字';
+      profHint.className = 'hint';
+      profUidEl.focus();
       return;
     }
     saveProfileBtn.disabled = true;
     profHint.textContent = '';
     profHint.className = 'hint';
+    // v36：先保存显示名/签名/地区，再改 ID。改 ID 失败时资料不丢，
+    // 提示会明确说清是哪一部分没成功，弹窗不关，可改完 ID 再保存重试。
     apiPost('/api/profile', { display_name: name, signature: sig, region: region })
       .then(function (res) {
-        if (res.status === 200 && res.body.ok) {
-          me = res.body.user;
-          myNick = me.display_name;
-          myAvatar = me.avatar || '';
-          renderAuthArea();
-          renderRailAvatar();
-          renderMeView();
-          renderUsers(onlineUsers);
+        if (res.status !== 200 || !res.body.ok) {
+          throw new Error((res.body && res.body.error) || '保存失败');
+        }
+        me = res.body.user;
+        myNick = me.display_name;
+        myAvatar = me.avatar || '';
+        renderAuthArea();
+        renderRailAvatar();
+        renderMeView();
+        renderUsers(onlineUsers);
+        if (!uidChanged) {
+          renderProfileUidField();
           profHint.textContent = '已保存';
           profHint.className = 'hint ok';
-        } else {
-          profHint.textContent = res.body.error || '保存失败';
+          return null;
         }
+        return apiPost('/api/user/uid', { user_id: me.user_id, uid: uid }).then(function (uidRes) {
+          if (uidRes.status !== 200 || !uidRes.body.ok) {
+            throw new Error('资料已保存，但 ID 修改失败：' + ((uidRes.body && uidRes.body.error) || '保存失败，请重试'));
+          }
+          me.uid = uidRes.body.uid || uid;
+          profUidEl.value = me.uid;
+          myUidLine.textContent = 'ID：' + me.uid;
+          if (profileUser && profileUser.user_id === me.user_id) {
+            profileUser.uid = me.uid;
+            profileUser.can_moderate = true;
+            renderProfileHeader();
+          }
+          renderMeView();
+          loadFriends();
+          profHint.textContent = '已保存，ID 已改成 ' + me.uid;
+          profHint.className = 'hint ok';
+        }, function () {
+          throw new Error('资料已保存，但 ID 修改失败：网络错误，请重试');
+        });
+      }, function () {
+        throw new Error('网络错误，请重试');
       })
-      .catch(function () { profHint.textContent = '网络错误，请重试'; })
+      .catch(function (err) {
+        profHint.textContent = (err && err.message) || '网络错误，请重试';
+        profHint.className = 'hint';
+      })
       .finally(function () { saveProfileBtn.disabled = false; });
   });
   logoutBtn.addEventListener('click', doLogout);

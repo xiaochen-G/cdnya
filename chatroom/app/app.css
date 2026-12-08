@@ -1266,6 +1266,24 @@ img.room-icon { border-radius: 15px; }
 #tabbar .tab-item.active { color: var(--green); font-weight: 600; }
 .tab-badge { background: var(--green); font-weight: 700; }
 
+/* v36：桌面端发现/资料/搜索/黑名单视图保留左侧会话列表，点会话可直接切回聊天 */
+@media (min-width: 769px) {
+  #app.tab-discover #sidebar,
+  #app.tab-profile #sidebar,
+  #app.tab-usermoments #sidebar,
+  #app.tab-search #sidebar,
+  #app.tab-blocked #sidebar { display: flex; }
+  /* 通讯录移到右侧主区域，左侧仍是会话列表 */
+  #app.tab-contacts #chatPanel { display: flex !important; }
+  #app.tab-contacts #contactsPanel {
+    position: fixed; top: 0; right: 0; bottom: 0; left: 456px;
+    z-index: 3; background: #FBF9F3;
+  }
+}
+@media (max-width: 980px) and (min-width: 769px) {
+  #app.tab-contacts #contactsPanel { left: 396px; }
+}
+
 @media (max-width: 980px) and (min-width: 769px) {
   #sidebar { width: 320px; }
   #msgs { padding: 20px 22px; }
