@@ -10,7 +10,7 @@
   var roomListEl = document.getElementById('roomList');
   var chatPanelEl = document.getElementById('chatPanel');
   var contactsPanelEl = document.getElementById('contactsPanel');
-  var listTitleEl = document.getElementById('listTitle'); // 列表顶栏标题“微信（未读数）”（v11）
+  var listTitleEl = document.getElementById('listTitle'); // 列表顶栏标题“微聊（未读数）”（v11；Kombai 风格改字标）
   var topPlusBtnEl = document.getElementById('topPlusBtn'); // 右上角 + 号（v11）
   var topPlusMenuEl = document.getElementById('topPlusMenu'); // + 号菜单（v11）
   var tabUnreadBadgeEl = document.getElementById('tabUnreadBadge'); // 底部微信 tab 未读角标（v11）
@@ -188,6 +188,7 @@
   var profHint = document.getElementById('profHint');
   // v13 新增元素
   var roomSearchEntryEl = document.getElementById('roomSearchEntry');
+  var roomFilterChipsEl = document.getElementById('roomFilterChips'); // Kombai 风格筛选 chips（全部/未读/群聊）
   var searchViewEl = document.getElementById('searchView');
   var searchInputEl = document.getElementById('searchInput');
   var searchBackBtn = document.getElementById('searchBackBtn');
@@ -247,10 +248,16 @@
   var searchTimer = null; // 搜索输入防抖
   var longPressTimer = null; // 长按计时器（手机长按出菜单）
   var longPressFired = false;
+  var roomFilter = 'all'; // 会话列表筛选：all=全部，unread=未读，group=群聊（官方群+群聊）
 
   /* ---------- 头像：昵称首字 + 哈希取色；有头像图时显示图片 ---------- */
-  var PALETTE = ['#07c160', '#2563EB', '#ff7a45', '#722ed1', '#13c2c2',
-    '#eb2f96', '#faad14', '#52c41a', '#f5222d', '#2f54eb', '#fa541c', '#a0d911'];
+  // Kombai 风格首字母头像：浅色底 + 深色字母（成对使用，避免白字压浅底看不清）
+  var PALETTE = [
+    ['#FBE3E8', '#B03060'], ['#FBE8D3', '#B26A1B'], ['#DFF2E4', '#1E7A4C'],
+    ['#DEEBF7', '#2F6690'], ['#E3DEF7', '#6B5CA5'], ['#F6D9C8', '#9A5B2E'],
+    ['#E4F0D8', '#4C7A1E'], ['#FDE8E0', '#B34A2E'], ['#DDEBF7', '#35618E'],
+    ['#E8E3F5', '#65549E'], ['#DFF3EF', '#1E7A6B'], ['#F7E8C9', '#8A6414']
+  ];
   function hashStr(s) {
     var h = 0;
     for (var i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0;
@@ -266,7 +273,7 @@
     var chars = Array.from(raw);
     return chars.length ? chars[0] : '?';
   }
-  function avatarColor(nick) { return PALETTE[hashStr(nick) % PALETTE.length]; }
+  function avatarPair(nick) { return PALETTE[hashStr(nick) % PALETTE.length]; }
   function escapeText(s) {
     return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   }
@@ -281,8 +288,9 @@
     if (avatar) {
       return '<img class="avatar ' + c + '" src="' + escapeAttr(avatar) + '" alt=""' + du + ' onerror="this.style.display=\'none\'">';
     }
-    return '<div class="avatar ' + c + '" style="background:' +
-      avatarColor(nick) + '"' + du + '>' + escapeText(firstChar(nick)) + '</div>';
+    var pair = avatarPair(nick);
+    return '<div class="avatar ' + c + '" style="background:' + pair[0] +
+      ';color:' + pair[1] + '"' + du + '>' + escapeText(firstChar(nick)) + '</div>';
   }
 
   /* ---------- 时间 ---------- */
@@ -1767,7 +1775,7 @@
   }
   function refreshUnreadUI() {
     var total = totalUnread();
-    listTitleEl.textContent = total > 0 ? '微信（' + total + '）' : '微信';
+    listTitleEl.textContent = total > 0 ? '微聊（' + total + '）' : '微聊';
     if (total > 0) {
       tabUnreadBadgeEl.textContent = fmtUnread(total);
       tabUnreadBadgeEl.style.display = '';
@@ -1784,7 +1792,7 @@
         if (!badge) {
           badge = document.createElement('span');
           badge.className = 'unread-badge';
-          row.appendChild(badge);
+          (row.querySelector('.room-meta') || row).appendChild(badge);
         }
         badge.textContent = fmtUnread(n);
         // v13：免打扰的房间角标变灰
@@ -1799,7 +1807,7 @@
           tag = document.createElement('span');
           tag.className = 'mention-tag';
           tag.textContent = '@我';
-          row.appendChild(tag);
+          (row.querySelector('.room-meta') || row).appendChild(tag);
         }
       } else if (tag) {
         tag.remove();
@@ -1819,6 +1827,18 @@
     if (r.type === 'private') return avatarHTML(r.peer_name || r.name, r.peer_avatar || '');
     if (r.avatar) return '<img class="room-icon" src="' + escapeAttr(r.avatar) + '" alt="" onerror="this.outerHTML=\'<div class=&quot;room-icon&quot;>👥</div>\'">';
     return '<div class="room-icon">👥</div>';
+  }
+  function fmtRoomTime(ts) {
+    if (!ts) return '';
+    var d = new Date(ts * 1000);
+    var now = new Date();
+    var h = ('0' + d.getHours()).slice(-2);
+    var m = ('0' + d.getMinutes()).slice(-2);
+    if (d.toDateString() === now.toDateString()) return h + ':' + m;
+    var y = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
+    if (d.toDateString() === y.toDateString()) return '昨天';
+    if (d.getFullYear() === now.getFullYear()) return (d.getMonth() + 1) + '月' + d.getDate() + '日';
+    return d.getFullYear() + '/' + (d.getMonth() + 1) + '/' + d.getDate();
   }
   function roomSub(r) {
     // v20：有最新消息时显示预览（群聊/官方群带发送者名，私聊/匹配房只显示预览）。
@@ -1858,6 +1878,8 @@
     if (!r) return false;
     var sig = row.querySelector('.usig');
     if (sig) sig.innerHTML = roomSub(r);
+    var tm = row.querySelector('.room-time');
+    if (tm) tm.textContent = fmtRoomTime(r.last_msg && r.last_msg.created_at);
     return true;
   }
   function renderRooms() {
@@ -1866,7 +1888,17 @@
       roomListEl.innerHTML = '<div class="empty-tip">暂无房间</div>';
       return;
     }
-    roomListEl.innerHTML = rooms.map(function (r) {
+    var visibleRooms = rooms.filter(function (r) {
+      if (roomFilter === 'unread') return (r.unread || 0) > 0;
+      if (roomFilter === 'group') return r.type === 'group' || r.type === 'default';
+      return true;
+    });
+    if (!visibleRooms.length) {
+      roomListEl.innerHTML = '<div class="empty-tip">' +
+        (roomFilter === 'unread' ? '没有未读会话' : '没有群聊') + '</div>';
+      return;
+    }
+    roomListEl.innerHTML = visibleRooms.map(function (r) {
       var badge = r.type === 'default' ? '<span class="badge-official">官方</span>' : '';
       var typeTag = r.type === 'group' ? '<span class="badge-type">群聊</span>'
         : r.type === 'match' ? '<span class="badge-type">匹配</span>' : '';
@@ -1875,10 +1907,13 @@
       var muteIcon = r.muted ? '<span class="mute-icon" title="消息免打扰">🔕</span>' : '';
       var mentionTag = (r.mentioned && (r.unread || 0) > 0) ? '<span class="mention-tag">@我</span>' : '';
       var ub = (r.unread || 0) > 0 ? '<span class="unread-badge' + (r.muted ? ' muted' : '') + '">' + fmtUnread(r.unread) + '</span>' : '';
+      var roomTime = fmtRoomTime(r.last_msg && r.last_msg.created_at);
       return '<div class="room-row' + (currentRoom && currentRoom.id === r.id ? ' active' : '') + '" data-room="' + r.id + '">' +
         roomIcon(r) +
         '<div class="uinfo"><div class="uname">' + escapeText(r.name) + badge + '</div>' +
-        '<div class="usig">' + roomSub(r) + '</div></div>' + pinIcon + muteIcon + typeTag + mentionTag + ub + '</div>';
+        '<div class="usig">' + roomSub(r) + '</div></div>' +
+        '<div class="room-meta"><span class="room-time">' + roomTime + '</span>' +
+        pinIcon + muteIcon + typeTag + mentionTag + ub + '</div></div>';
     }).join('');
     roomListEl.querySelectorAll('.room-row').forEach(function (el) {
       el.addEventListener('click', function () {
@@ -2287,6 +2322,18 @@
     switchTab('chat');
   }
   roomSearchEntryEl.addEventListener('click', openSearch);
+  if (roomFilterChipsEl) {
+    roomFilterChipsEl.querySelectorAll('.room-filter-chip').forEach(function (chip) {
+      chip.addEventListener('click', function () {
+        roomFilter = chip.getAttribute('data-filter') || 'all';
+        roomFilterChipsEl.querySelectorAll('.room-filter-chip').forEach(function (c) {
+          c.classList.toggle('active', c === chip);
+        });
+        renderRooms();
+        refreshUnreadUI();
+      });
+    });
+  }
   searchBackBtn.addEventListener('click', closeSearch);
   searchInputEl.addEventListener('input', function () {
     clearTimeout(searchTimer);
