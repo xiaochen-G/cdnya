@@ -1041,10 +1041,15 @@
     if (u.is_self) {
       upRowsEl.style.display = 'none';
       upSendMsgBtn.style.display = 'none';
-      upMoreBtn.style.display = 'none';
+      // v33：本人资料页也允许官方群管理员改自己的公开 ID（Dario 原话“可以修改 id，也可以修改别的用户 id”；
+      // v32 只在好友/陌生人资料页给了入口，本人页把 … 菜单整个藏了，导致王林改不了自己的 ID）。
+      // … 菜单里只留“修改 ID”；设置认证/封禁/拉黑/删除好友仍隐藏（不能给自己授认证、不能封自己、不能拉黑自己）。
+      upMoreBtn.style.display = u.can_moderate ? '' : 'none';
       upSetBadgeBtn.style.display = 'none';
-      upSetUidBtn.style.display = 'none';
+      upSetUidBtn.style.display = u.can_moderate ? '' : 'none';
       upBanBtn.style.display = 'none';
+      upBlockBtn.style.display = 'none';
+      upDeleteFriendBtn.style.display = 'none';
       upEditProfileBtn.style.display = '';
     } else if (u.is_friend) {
       upRowsEl.style.display = '';
@@ -1352,6 +1357,8 @@
     apiPost('/api/user/uid', { user_id: profileUserId, uid: v }).then(function (res) {
       if (res.status === 200 && res.body.ok) {
         profileUser.uid = res.body.uid || v;
+        // v33：改的是自己的 ID 时，“我”页的 ID 也跟着变，不用等下次打开。
+        if (me && profileUserId === me.user_id) { me.uid = profileUser.uid; renderMeView(); }
         hideModal(uidModal);
         addNote('ID 已改成 ' + profileUser.uid, 'sys');
         // 朋友资料弹窗里的 ID 跟着变
