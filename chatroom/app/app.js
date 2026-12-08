@@ -1378,6 +1378,9 @@
         // 朋友资料弹窗里的 ID 跟着变
         loadUserProfile(profileUserId);
         loadFriends();
+        // v37：私聊头部/会话列表里的对方 ID 来自 rooms 的 peer_uid，
+        // 改完 ID 必须刷新房间列表，否则头部一直显示旧 ID。
+        loadRooms();
       } else {
         uidHint.textContent = (res.body && res.body.error) || '保存失败，请重试';
       }
