@@ -55,6 +55,9 @@
   var upMoreMenuEl = document.getElementById('upMoreMenu');
   var upDeleteFriendBtn = document.getElementById('upDeleteFriendBtn');
   var upSetBadgeBtn = document.getElementById('upSetBadgeBtn'); // v22：介绍页 … 菜单里的“设置认证”
+  var upSetUidBtn = document.getElementById('upSetUidBtn'); // v32：介绍页 … 菜单里的“修改 ID”
+  var upBanBtn = document.getElementById('upBanBtn'); // v32：介绍页 … 菜单里的“封禁用户 / 解除封禁”
+  var upBanBtnTextEl = document.getElementById('upBanBtnText');
   var upAvatarEl = document.getElementById('upAvatar');
   var upNameEl = document.getElementById('upName');
   var upRealNameEl = document.getElementById('upRealName');
@@ -1011,7 +1014,9 @@
         remark: res.body.remark || '', hide_moments: !!res.body.hide_moments,
         is_self: !!res.body.is_self, is_friend: !!res.body.is_friend,
         blocked: !!res.body.blocked, // v13：我是否拉黑了他
-        can_grant_badge: !!res.body.can_grant_badge // v22：我能不能给用户授认证（介绍页“设置认证”入口用）
+        can_grant_badge: !!res.body.can_grant_badge, // v22：我能不能给用户授认证（介绍页“设置认证”入口用）
+        can_moderate: !!res.body.can_moderate, // v32：我有没有官方群管理权（介绍页“修改 ID”“封禁用户”入口用）
+        disabled: !!(u.disabled) // v32：目标是否已被封禁（只返回给管理员）
       };
       renderProfileHeader();
     }).catch(function () {});
@@ -1038,6 +1043,8 @@
       upSendMsgBtn.style.display = 'none';
       upMoreBtn.style.display = 'none';
       upSetBadgeBtn.style.display = 'none';
+      upSetUidBtn.style.display = 'none';
+      upBanBtn.style.display = 'none';
       upEditProfileBtn.style.display = '';
     } else if (u.is_friend) {
       upRowsEl.style.display = '';
@@ -1049,19 +1056,31 @@
       upEditProfileBtn.style.display = 'none';
       // v22：只有群主/管理员能在 … 菜单里看到“设置认证”。
       upSetBadgeBtn.style.display = u.can_grant_badge ? '' : 'none';
+      // v32：只有官方群管理员能在 … 菜单里看到“修改 ID”“封禁用户”。
+      upSetUidBtn.style.display = u.can_moderate ? '' : 'none';
+      upBanBtn.style.display = u.can_moderate ? '' : 'none';
+      upBanBtnTextEl.textContent = u.disabled ? '解除封禁' : '封禁用户';
+      upBlockBtn.style.display = '';
+      upDeleteFriendBtn.style.display = '';
       upPermValEl.textContent = u.hide_moments ? '不看他的朋友圈' : '';
       // v13：… 菜单里的拉黑按钮文案（已拉黑 → 取消拉黑）
       upBlockBtnTextEl.textContent = u.blocked ? '取消拉黑' : '拉黑';
     } else {
       // 陌生人：只留“朋友圈”这一行（v12.1，微信同款：点开看他让陌生人看的朋友圈，
-      // 不是好友时整页显示“不是好友，看不到他的朋友圈”）；朋友资料/权限行隐藏
+      // 不是好友时整页显示“不是好友，看不到他的朋友圈”）；朋友资料/权限行隐藏。
+      // v32：官方群管理员看陌生人时仍可打开 … 菜单改 ID / 封禁（拉黑、删除好友只对好友显示）。
       upRowsEl.style.display = '';
       upFriendInfoRow.style.display = 'none';
       upPermRow.style.display = 'none';
       upMomentsRow.style.display = '';
       upSendMsgBtn.style.display = 'none';
-      upMoreBtn.style.display = 'none';
+      upMoreBtn.style.display = u.can_moderate ? '' : 'none';
       upSetBadgeBtn.style.display = 'none';
+      upSetUidBtn.style.display = u.can_moderate ? '' : 'none';
+      upBanBtn.style.display = u.can_moderate ? '' : 'none';
+      upBanBtnTextEl.textContent = u.disabled ? '解除封禁' : '封禁用户';
+      upBlockBtn.style.display = 'none';
+      upDeleteFriendBtn.style.display = 'none';
       upEditProfileBtn.style.display = 'none';
     }
   }
@@ -1308,6 +1327,61 @@
   });
   document.getElementById('badgeClearBtn').addEventListener('click', function () {
     saveBadge('');
+  });
+  // v32：… 菜单里的“修改 ID”（只有官方群管理员能看到入口；点开弹窗改这个人的公开 ID）。
+  // 与后端 validUID 同口径：4-10 位纯数字。
+  function isValidUID(s) { return /^[0-9]{4,10}$/.test(s); }
+  var uidModal = document.getElementById('uidModal');
+  var uidModalSub = document.getElementById('uidModalSub');
+  var uidInput = document.getElementById('uidInput');
+  var uidHint = document.getElementById('uidHint');
+  upSetUidBtn.addEventListener('click', function () {
+    if (!profileUserId || !profileUser || !profileUser.can_moderate) return;
+    upMoreMenuEl.classList.remove('open');
+    uidModalSub.textContent = '给“' + (profileUser.remark || profileUser.display_name || '') + '”改 ID（4-10 位数字）';
+    uidInput.value = profileUser.uid || '';
+    uidHint.textContent = '';
+    showModal(uidModal);
+    uidInput.focus();
+  });
+  document.getElementById('uidSaveBtn').addEventListener('click', function () {
+    if (!profileUserId || !profileUser) return;
+    var v = uidInput.value.trim();
+    if (!isValidUID(v)) { uidHint.textContent = 'ID 须为 4-10 位数字'; return; }
+    uidHint.textContent = '';
+    apiPost('/api/user/uid', { user_id: profileUserId, uid: v }).then(function (res) {
+      if (res.status === 200 && res.body.ok) {
+        profileUser.uid = res.body.uid || v;
+        hideModal(uidModal);
+        addNote('ID 已改成 ' + profileUser.uid, 'sys');
+        // 朋友资料弹窗里的 ID 跟着变
+        loadUserProfile(profileUserId);
+        loadFriends();
+      } else {
+        uidHint.textContent = (res.body && res.body.error) || '保存失败，请重试';
+      }
+    }).catch(function () { uidHint.textContent = '网络错误，请重试'; });
+  });
+  // v32：… 菜单里的“封禁用户 / 解除封禁”（只有官方群管理员能看到入口）。
+  upBanBtn.addEventListener('click', function () {
+    if (!profileUserId || !profileUser || !profileUser.can_moderate) return;
+    upMoreMenuEl.classList.remove('open');
+    var name = profileUser.remark || profileUser.display_name || '';
+    var toBan = !profileUser.disabled;
+    if (toBan) {
+      if (!window.confirm('确定封禁“' + name + '”吗？封禁后对方不能登录、不能发消息，正在线的连接会被断开。')) return;
+    } else {
+      if (!window.confirm('确定解除封禁“' + name + '”吗？对方可以重新登录。')) return;
+    }
+    apiPost('/api/user/ban', { user_id: profileUserId, banned: toBan }).then(function (res) {
+      if (res.status === 200 && res.body.ok) {
+        profileUser.disabled = !!res.body.banned;
+        renderProfileHeader(); // 菜单文案跟着变（封禁用户 ↔ 解除封禁）
+        addNote(toBan ? '已封禁该用户' : '已解除封禁', 'sys');
+      } else {
+        addNote((res.body && res.body.error) || '操作失败，请重试', 'err');
+      }
+    }).catch(function () { addNote('网络错误，请重试', 'err'); });
   });
   // 朋友资料行：打开朋友资料弹窗（详情 + 设备注）
   upFriendInfoRow.addEventListener('click', function () {
@@ -3519,8 +3593,10 @@
         } else if (d.type === 'friend_removed') {
           loadRooms(); loadFriends();
           addNote('对方已将你从好友列表中移除', 'sys');
-        } else if (d.type === 'kicked') {
-          // 被移出群：刷新房间列表；若正处在该群里，退回默认群聊并提示（踢人者可能是群主或管理员）
+        } else if (d.type === 'banned') {
+          // v32：被官方群管理员封禁——会话已被删，连接随后断开，onclose 会因 /api/me 401 回到登录页
+          addNote('账号已被封禁', 'err');
+        } else if (d.type === 'kicked') {          // 被移出群：刷新房间列表；若正处在该群里，退回默认群聊并提示（踢人者可能是群主或管理员）
           loadRooms().then(function () {
             if (currentRoom && d.room_id === currentRoom.id) {
               var def = null;
