@@ -137,7 +137,7 @@ function nodeHTML(s){
     +'<div class="rate-line"><span class="dn">↓</span>'+spark(s.id+'d',num(s.net_in_speed),'#0aa5c8')+'<b class="dn">'+fmtSpeed(s.net_in_speed)+'</b></div></div>'
     +'<div class="rate-total"><span>累计流量</span><b>↑ '+fmtBytes(s.net_tx_monthly)+'</b><b>↓ '+fmtBytes(s.net_rx_monthly)+'</b></div></div>'
     +'<div class="carriers">'+carrierRows(s)+'</div>'
-    +'<div class="node-foot2"><span>UP '+uptime+'</span><span>负载 '+esc(s.load_avg||'—')+'</span><span>上报 '+repTxt+'</span></div></article>';
+    +'<div class="node-foot2"><span>UP '+uptime+'</span><span class="load-span">负载 '+esc(s.load_avg||'—')+'</span><span>上报 '+repTxt+'</span></div></article>';
 }
 /* CPU ring: outer spectrum ticks = each online node CPU, inner arc = average CPU */
 function ringSVG(all,on){
@@ -235,8 +235,20 @@ function renderDuty(){
   }).join('')+'</div>';
   const desks=Math.max(room.length,room.length+(room.length-onRoom.length?0:1));
   const sel=room.find(s=>String(s.id)===String(dutySel))||room[0];
+  const MON=[[30.8,33.0,37.9,44.3],[40.0,32.6,47.5,44.5],[49.9,32.2,58.0,44.9],[61.3,31.8,70.6,45.4],[74.6,31.2,85.1,46.0],[89.3,30.6,99.6,46.6]];
+  const seg=Math.max(1,Math.ceil(desks/6));
+  const stWord={idle:'摸鱼',work:'工作中',busy:'忙碌',alert:'告警',off:'离线'};
+  let deskHTML='';
+  for(let i=0;i<desks;i++){
+    const m=MON[i%6],sg=Math.floor(i/6);
+    const pos='left:'+((sg+m[0]/100)/seg*100).toFixed(3)+'%;top:'+m[1]+'%;width:'+((m[2]-m[0])/100/seg*100).toFixed(3)+'%;height:'+(m[3]-m[1])+'%';
+    const s=room[i];
+    if(!s){deskHTML+='<span class="desk-hot" style="'+pos+'"><span class="screen-label empty">空位</span></span>';continue;}
+    const st=dutyState(s);
+    deskHTML+='<button class="desk-hot'+(st[0]==='off'?' off':'')+(sel&&String(s.id)===String(sel.id)?' sel':'')+'" type="button" data-duty-member="'+esc(s.id)+'" style="'+pos+'" aria-label="'+esc(s.name||s.id)+'"><span class="screen-label"><span class="sl-top"><span class="sl-name">'+esc(s.name||s.id)+'</span><span class="sl-st">'+stWord[st[0]]+'</span></span><span class="sl-num">CPU '+(isOnline(s)?num(s.cpu).toFixed(0):'—')+'%　RAM '+(isOnline(s)?pct(s.ram_used,s.ram_total).toFixed(0):'—')+'%</span></span></button>';
+  }
   html+='<div class="card scene-panel"><div class="scene-head"><h3>'+esc(dutyGroup)+'</h3><span>'+roomSize(room.length)+' · '+desks+' 工位 · '+onRoom.length+'/'+room.length+' 在岗 · 空位 '+(desks-onRoom.length)+'</span></div>'
-    +'<div class="scene-scroll" id="sceneScroll"><div class="scene"><div class="scene-bubble" id="sceneBubble">'+(onRoom.length===room.length&&room.length?'全员在岗。':onRoom.length+' 位在岗。')+'</div>'
+    +'<div class="scene-scroll" id="sceneScroll"><div class="scene" id="dutyScene" style="--seg:'+seg+'">'+deskHTML+'<div class="scene-bubble" id="sceneBubble">'+(onRoom.length===room.length&&room.length?'全员在岗。':onRoom.length+' 位在岗。')+'</div>'
     +'<button class="chibi" id="chibiBtn" type="button" aria-label="戳戳值班员" title="戳戳 TA"></button></div></div>'
     +'<p class="room-note">左右滑动看整间屋子。点一位值班员查看节点；再点一下可以戳戳 TA。互动只是装饰，不会影响服务器。</p></div>';
   const states={};room.forEach(s=>{const st=dutyState(s);states[st[1]]=(states[st[1]]||0)+1;});
@@ -292,11 +304,17 @@ function renderDuty(){
   if(chibi&&bubble)chibi.addEventListener('click',()=>{
     const lines=['嘿嘿，被戳到了。','信号正常，放心。','摸会儿鱼，就一会儿。','别戳啦，在值班呢。','今天也全员在岗哦。','咖啡刚泡好，要来一杯吗？'];
     bubble.textContent=lines[pokeCount%lines.length];pokeCount++;
-    chibi.classList.remove('poke');void chibi.offsetWidth;chibi.classList.add('poke');
+    const scene=$('#dutyScene');
+    if(scene){scene.classList.remove('poke-scene');void scene.offsetWidth;scene.classList.add('poke-scene');
+      const heart=document.createElement('span');heart.className='poke-heart';heart.textContent='♥';
+      heart.style.left='calc(33%/var(--seg,1))';heart.style.top='54%';scene.appendChild(heart);
+      setTimeout(()=>heart.remove(),1050);}
   });
   document.querySelectorAll('[data-duty-member]').forEach(el=>el.addEventListener('click',()=>{
     if(String(dutySel)===el.getAttribute('data-duty-member')){location.hash='#/server/'+encodeURIComponent(dutySel);return;}
-    dutySel=el.getAttribute('data-duty-member');renderDuty();
+    dutySel=el.getAttribute('data-duty-member');
+    const sc=$('#sceneScroll'),sl=sc?sc.scrollLeft:0;renderDuty();
+    const nsc=$('#sceneScroll');if(nsc)nsc.scrollLeft=sl;
   }));
 }
 /* ---------- traffic / 流量 ---------- */
