@@ -4,29 +4,40 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>静默观测站</title>
-<link rel="stylesheet" href="assets/app.css?v=1">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@200;300;400;500;600&family=JetBrains+Mono:wght@400;500&family=Noto+Sans+SC:wght@300;400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/app.css?v=2">
 </head>
 <body>
-<canvas id="stars" aria-hidden="true"></canvas>
-<div class="shell">
-  <header class="top">
-    <a class="brand" href="#/">
-      <span class="brand-mark" aria-hidden="true"><i></i></span>
-      <span><strong id="brandName">静默观测站</strong><small>SILENT OBSERVATORY</small></span>
-    </a>
-    <div class="top-tools">
-      <input id="search" type="search" placeholder="搜索节点…" autocomplete="off">
-      <span id="wsState" class="signal" title="实时连接状态"><i></i><span>连接中</span></span>
-      <a id="adminLink" class="admin" href="/admin#/admin">管理</a>
-    </div>
-  </header>
-  <main id="view"><div class="loading">正在接收信号…</div></main>
-  <footer>
-    <span>静默观测，信号常在。</span>
-    <a href="https://github.com/huilang-me/CF-Server-Monitor/" target="_blank" rel="noopener">Powered by CF Server Monitor</a>
-  </footer>
-</div>
+<div class="nebula" aria-hidden="true"></div>
+<header class="top">
+  <a class="brand" href="#/">
+    <span class="brand-mark" aria-hidden="true">N</span>
+    <span class="brand-text"><strong id="brandName">静默观测站</strong><small>OBSERVATORY · SILENT SIGNAL</small></span>
+  </a>
+  <nav class="mainnav" id="mainNav">
+    <a href="#/" data-nav="home">总览</a>
+    <a href="#/duty" data-nav="duty">值班室</a>
+    <a href="#/traffic" data-nav="traffic">流量</a>
+    <a href="#/stability" data-nav="stability">链路</a>
+    <a href="#/worldmap" data-nav="worldmap">星图</a>
+    <a href="#/billing" data-nav="billing">账本</a>
+  </nav>
+  <div class="top-tools">
+    <span id="wsState" class="signal" title="实时连接状态"><i></i><span>CONNECTING</span></span>
+    <button id="motionBtn" class="toolbtn on" type="button">⌁ 动效</button>
+    <button id="themeBtn" class="toolbtn" type="button">◐ 自动</button>
+    <a id="adminLink" class="toolbtn" href="/admin#/admin">管理</a>
+  </div>
+</header>
+<main id="view"><div class="loading">正在接收信号…</div></main>
+<footer>
+  <span><i class="foot-dot"></i>OBSERVATORY&nbsp;&nbsp;v2.0</span>
+  <span id="footName">静默观测，信号常在。</span>
+  <a href="https://github.com/huilang-me/CF-Server-Monitor/" target="_blank" rel="noopener">POWERED BY CF SERVER MONITOR</a>
+</footer>
 <div id="turnstileBox" class="turnstile" hidden></div>
-<script src="assets/app.js?v=1"></script>
+<script src="assets/app.js?v=2"></script>
 </body>
 </html>
