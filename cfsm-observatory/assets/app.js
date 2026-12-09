@@ -49,7 +49,7 @@ async function api(path,opts){
 /* ---------- state ---------- */
 const byId=new Map();let order=[];let stats=null,sysConfig=null,regionStats={};
 let route={name:'home',id:null};let detail=null,history=[],hours=24,rangeNote='';
-let groupFilter='',query='',statusFilter='',sortBy='',dutyGroup='',billSort='expire',billCur='¥',trafficRange='6H',trafficQuery='',trafficGroup='',trafficSort='quota',stabTarget='ct',stabRange='24H',mapZoom=1;
+let groupFilter='',query='',statusFilter='',sortBy='',dutyGroup='',dutySel='',pokeCount=0,billSort='expire',billCur='¥',trafficRange='6H',trafficQuery='',trafficGroup='',trafficSort='quota',stabTarget='ct',stabRange='24H',mapZoom=1;
 function upsert(p){if(!p||!p.id)return;byId.set(p.id,Object.assign({},byId.get(p.id)||{},p));}
 function list(){const rank=new Map(order.map((id,i)=>[id,i]));return [...byId.values()].sort((a,b)=>(rank.has(a.id)?rank.get(a.id):1e9)-(rank.has(b.id)?rank.get(b.id):1e9)||String(a.name||'').localeCompare(String(b.name||'')));}
 const groupOf=s=>String(s.server_group||'').trim()||'未分组';
@@ -234,15 +234,18 @@ function renderDuty(){
       +'<div class="room-dots">'+items.map(s=>'<i style="background:'+dutyState(s)[2]+'"></i>').join('')+'</div></button>';
   }).join('')+'</div>';
   const desks=Math.max(room.length,room.length+(room.length-onRoom.length?0:1));
+  const sel=room.find(s=>String(s.id)===String(dutySel))||room[0];
   html+='<div class="card scene-panel"><div class="scene-head"><h3>'+esc(dutyGroup)+'</h3><span>'+roomSize(room.length)+' · '+desks+' 工位 · '+onRoom.length+'/'+room.length+' 在岗 · 空位 '+(desks-onRoom.length)+'</span></div>'
-    +'<div class="scene"><div class="scene-bubble">'+(onRoom.length===room.length&&room.length?'全员在岗。':onRoom.length+' 位在岗。')+'</div></div>'
+    +'<div class="scene-scroll" id="sceneScroll"><div class="scene"><div class="scene-bubble" id="sceneBubble">'+(onRoom.length===room.length&&room.length?'全员在岗。':onRoom.length+' 位在岗。')+'</div>'
+    +'<button class="chibi" id="chibiBtn" type="button" aria-label="戳戳值班员" title="戳戳 TA"></button></div></div>'
     +'<p class="room-note">左右滑动看整间屋子。点一位值班员查看节点；再点一下可以戳戳 TA。互动只是装饰，不会影响服务器。</p></div>';
   const states={};room.forEach(s=>{const st=dutyState(s);states[st[1]]=(states[st[1]]||0)+1;});
   html+='<div class="card panel duty-block"><h3>本房间 <span class="en-r">OVERVIEW</span></h3>'
     +Object.entries(states).map(e=>'<div class="ov-row"><span><i class="sq-dot" style="background:'+({工作:'#0aa5c8',吃紧:'#d99a3a',告警:'#c25269',带薪摸鱼:'#7b61ff',离线:'#5b5f7a'}[e[0]]||'#0aa5c8')+'"></i>'+e[0]+'</span><b>'+e[1]+'</b></div>').join('')
+    +(sel?'<div class="ov-detail">当前值班员 <b>'+esc(sel.name||sel.id)+'</b> · '+dutyState(sel)[1]+' · CPU '+num(sel.cpu).toFixed(0)+'% · 内存 '+pct(sel.ram_used,sel.ram_total).toFixed(0)+'% · ↓ '+fmtSpeed(sel.net_in_speed)+' ↑ '+fmtSpeed(sel.net_out_speed)+' <a href="#/server/'+encodeURIComponent(sel.id)+'" style="color:var(--violet)">查看节点 ↗</a></div>':'')
     +'<p class="room-note">点画面里的值班员，或从工位表里选一位。</p></div>';
   html+='<div class="card panel duty-block"><h3>工位表 <span class="en-r">ROSTER</span></h3>'
-    +room.map((s,i)=>{const st=dutyState(s);return '<div class="roster2" data-server="'+esc(s.id)+'"><span class="rk">'+String(i+1).padStart(2,'0')+'</span><i class="sq-dot" style="background:'+st[2]+'"></i><span class="rn">'+esc(s.name||s.id)+'</span><span class="rs" style="color:'+st[2]+'">'+st[1]+'</span></div>';}).join('')
+    +room.map((s,i)=>{const st=dutyState(s);return '<div class="roster2'+(sel&&String(s.id)===String(sel.id)?' sel':'')+'" data-duty-member="'+esc(s.id)+'"><span class="rk">'+String(i+1).padStart(2,'0')+'</span><i class="sq-dot" style="background:'+st[2]+'"></i><span class="rn">'+esc(s.name||s.id)+'</span><span class="rs" style="color:'+st[2]+'">'+st[1]+'</span></div>';}).join('')
     +'</div>';
   const now=new Date(),timeStr=String(now.getHours()).padStart(2,'0')+':'+String(now.getMinutes()).padStart(2,'0')+':'+String(now.getSeconds()).padStart(2,'0');
   const names=['薄荷','柚子','小蓝','小麦','阿橘'];
@@ -259,22 +262,42 @@ function renderDuty(){
     +(events.length?events.slice(0,12).map(e=>'<div class="event"><span class="et">'+timeStr+'</span><span class="ek">'+e[0]+'</span><span class="ed">'+e[1]+'</span></div>').join('')
       :'<p class="room-note">一切平静。掉线、冲高、临期这些真实事件发生时会记在这里。</p>')
     +'</div></div>';
-  const ach=[
-    ['趴桌睡着','“……zZ”','节点掉线',all.some(s=>!isOnline(s))],
-    ['？？？','','节点恢复在线',all.length>0&&all.every(isOnline)],
-    ['？？？','','运行时长清零',false],
-    ['？？？','','CPU 越过告警阈值',all.some(s=>num(s.cpu)>=90)],
-    ['？？？','','高负载持续一分钟',all.some(s=>num(s.cpu)>=75)],
-    ['带薪摸鱼','“摸一会儿。”','CPU 低于 5% 超过 10 分钟',all.some(s=>isOnline(s)&&num(s.cpu)<5)],
-    ['拍路由器','“网又卡了……”','拨测丢包',all.some(s=>Math.max(num(s.loss_ct),num(s.loss_cu),num(s.loss_cm))>=5)],
-    ['流量见底','“流量要省着用了。”','流量配额用掉 90%',all.some(s=>limitBytes(s)&&trafficUsed(s)/limitBytes(s)>=.9)],
-    ['房租快到期','“房租快到期了！”','7 天内到期',all.some(s=>{const d=expireDays(s);return d!=null&&d<=7;})],
-    ['入职一百天','“入职一百天啦！”','连续运行满 100 天',all.some(s=>num(s.boot_time)&&Date.now()-num(s.boot_time)>100*86400000)]];
-  const got=ach.filter(a=>a[3]).length;
+  const achDef=[
+    ['sleep','趴桌睡着','“……zZ”','节点掉线',all.filter(s=>!isOnline(s)).length],
+    ['back','节点恢复在线','','节点恢复在线',0],
+    ['uptime0','运行时长清零','','运行时长清零',0],
+    ['cpu-alert','CPU 告警','','CPU 越过告警阈值',all.filter(s=>num(s.cpu)>=90).length],
+    ['load','高负载','','高负载持续一分钟',all.filter(s=>num(s.cpu)>=75).length],
+    ['idle','带薪摸鱼','“摸会儿鱼，就一会儿。”','CPU 低于 5% 超过 10 分钟',all.filter(s=>isOnline(s)&&num(s.cpu)<5).length],
+    ['router','拍路由器','“网又卡了……”','拨测丢包',all.filter(s=>Math.max(num(s.loss_ct),num(s.loss_cu),num(s.loss_cm))>=5).length],
+    ['quota','流量见底','“流量要省着用了。”','流量配额用掉 90%',all.filter(s=>limitBytes(s)&&trafficUsed(s)/limitBytes(s)>=.9).length],
+    ['rent','房租快到期','“房租快到期了！”','7 天内到期',all.filter(s=>{const d=expireDays(s);return d!=null&&d<=7&&d>=0;}).length],
+    ['100d','入职一百天','“入职一百天啦！”','连续运行满 100 天',all.filter(s=>num(s.boot_time)&&Date.now()-num(s.boot_time)>100*86400000).length]];
+  let albumStore={};try{albumStore=JSON.parse(localStorage.getItem('observatory-album')||'{}')||{};}catch(e){}
+  const ach=achDef.map(a=>{
+    const prev=albumStore[a[0]]||{count:0};
+    const count=Math.max(prev.count||0,a[4]);
+    albumStore[a[0]]={count};
+    return{name:a[1],quote:a[2],cond:a[3],count,got:count>0};
+  });
+  try{localStorage.setItem('observatory-album',JSON.stringify(albumStore));}catch(e){}
+  const got=ach.filter(a=>a.got).length;
   html+='<div class="card panel duty-block"><h3>小剧场图鉴 <span class="en-r">'+got+' / '+ach.length+'</span></h3><div class="achieve2">'
-    +ach.map(a=>'<div class="ach2'+(a[3]?' got':'')+'"><b>'+a[0]+'</b>'+(a[1]?'<span>'+a[1]+'</span>':'')+'<small>'+a[2]+' · '+(a[3]?'已发现':'尚未发现')+'</small></div>').join('')
+    +ach.map(a=>a.got
+      ?'<div class="ach2 got"><b>'+a.name+'</b><span class="quote">'+a.quote+'</span><small>'+a.cond+' · '+a.count+' 次</small></div>'
+      :'<div class="ach2"><b>？ ？ ？</b><span>'+a.cond+'</span><small>尚未发现</small></div>').join('')
     +'</div><p class="room-note">图鉴只保存在这台设备的浏览器里。</p></div>';
   $('#view').innerHTML=html;
+  const chibi=$('#chibiBtn'),bubble=$('#sceneBubble');
+  if(chibi&&bubble)chibi.addEventListener('click',()=>{
+    const lines=['嘿嘿，被戳到了。','信号正常，放心。','摸会儿鱼，就一会儿。','别戳啦，在值班呢。','今天也全员在岗哦。','咖啡刚泡好，要来一杯吗？'];
+    bubble.textContent=lines[pokeCount%lines.length];pokeCount++;
+    chibi.classList.remove('poke');void chibi.offsetWidth;chibi.classList.add('poke');
+  });
+  document.querySelectorAll('[data-duty-member]').forEach(el=>el.addEventListener('click',()=>{
+    if(String(dutySel)===el.getAttribute('data-duty-member')){location.hash='#/server/'+encodeURIComponent(dutySel);return;}
+    dutySel=el.getAttribute('data-duty-member');renderDuty();
+  }));
 }
 /* ---------- traffic / 流量 ---------- */
 function renderTraffic(){
@@ -393,7 +416,7 @@ function renderStability(){
 /* ---------- worldmap / 星图 ---------- */
 const REGION_XY={HK:[78,42],CN:[76,38],TW:[79,43],JP:[84,36],KR:[82,37],SG:[74,56],DE:[50,30],GB:[46,28],FR:[48,31],NL:[49,29],US:[18,36],CA:[16,26],AU:[86,72],IN:[68,46],RU:[66,24],BR:[32,66],ZA:[53,70],AE:[60,44],TR:[56,36],PL:[53,29],SE:[51,23],CH:[49,32],IT:[51,34],ES:[46,35],FI:[54,21],NO:[50,22],DK:[50,26],IE:[45,27],PT:[44,36],GR:[54,37],CZ:[52,30],AT:[51,32],BE:[48,29],NZ:[92,80],ID:[76,60],MY:[74,54],TH:[73,50],VN:[75,49],PH:[79,50],MX:[14,46],AR:[29,74],CL:[27,72],EG:[56,44],NG:[48,54],KE:[56,58],IL:[57,41],SA:[59,45],QA:[60,44],KZ:[64,30],UA:[56,29],RO:[54,32],HU:[53,31],BG:[54,34],HR:[52,33],SK:[53,30],LT:[54,25],LV:[54,24],EE:[54,23],IS:[40,20]};
 const REGION_NAME={HK:'香港',CN:'中国',TW:'台湾',JP:'日本',KR:'韩国',SG:'新加坡',DE:'德国',GB:'英国',FR:'法国',NL:'荷兰',US:'美国',CA:'加拿大',AU:'澳大利亚',IN:'印度',RU:'俄罗斯',BR:'巴西',ZA:'南非',AE:'阿联酋',TR:'土耳其',PL:'波兰',SE:'瑞典',CH:'瑞士',IT:'意大利',ES:'西班牙',FI:'芬兰',NO:'挪威',DK:'丹麦',IE:'爱尔兰',PT:'葡萄牙',GR:'希腊',CZ:'捷克',AT:'奥地利',BE:'比利时',NZ:'新西兰',ID:'印度尼西亚',MY:'马来西亚',TH:'泰国',VN:'越南',PH:'菲律宾',MX:'墨西哥',AR:'阿根廷',CL:'智利',EG:'埃及',NG:'尼日利亚',KE:'肯尼亚',IL:'以色列',SA:'沙特',QA:'卡塔尔',KZ:'哈萨克斯坦',UA:'乌克兰'};
-const WORLD_PATH='M60,120 L120,70 L210,55 L300,80 L330,130 L300,180 L260,200 L240,260 L205,330 L175,390 L150,330 L160,250 L120,210 L70,190 Z M330,60 L430,45 L520,60 L600,40 L720,55 L830,80 L900,130 L870,190 L800,210 L760,260 L720,240 L700,300 L740,360 L700,395 L640,330 L600,270 L540,250 L500,300 L470,250 L420,220 L380,160 L340,120 Z M455,150 L520,140 L560,200 L540,300 L500,360 L465,300 L445,210 Z M760,300 L830,285 L880,330 L850,375 L780,365 Z';
+const WORLD_PATH='M38,98 L72,72 L128,58 L188,50 L238,58 L262,78 L248,102 L262,122 L292,108 L326,128 L338,152 L308,162 L296,184 L272,172 L248,186 L224,182 L214,208 L196,238 L178,252 L172,224 L146,198 L112,172 L78,148 L52,126 Z M282,44 L338,38 L362,62 L336,90 L292,82 L276,62 Z M202,256 L244,242 L286,262 L304,298 L282,338 L248,388 L226,420 L208,368 L194,306 Z M428,112 L444,86 L466,72 L492,58 L522,50 L548,62 L578,72 L566,98 L538,104 L552,128 L532,152 L516,138 L500,152 L484,132 L462,140 L446,128 L430,132 Z M422,64 L442,52 L450,76 L434,94 L420,84 Z M442,176 L496,158 L552,166 L586,196 L578,248 L548,318 L516,366 L496,332 L466,272 L444,222 Z M556,84 L640,52 L752,44 L848,68 L902,108 L878,144 L842,138 L824,164 L802,194 L778,184 L762,218 L748,256 L734,224 L708,242 L688,288 L666,236 L642,212 L606,196 L580,218 L562,182 L546,142 L552,112 Z M852,116 L876,100 L890,122 L868,146 L850,136 Z M714,272 L748,264 L762,284 L732,298 L712,288 Z M770,276 L806,268 L822,288 L790,302 L768,292 Z M768,322 L828,300 L880,324 L864,366 L796,378 L764,352 Z M902,376 L928,360 L940,380 L914,398 Z';
 function renderWorldmap(){
   const all=list(),on=all.filter(isOnline);
   const regions=Object.entries(regionStats||{}).sort((a,b)=>b[1]-a[1]);
@@ -405,7 +428,7 @@ function renderWorldmap(){
   html+='<div class="stats quad">'
     +statCard('地区','',regions.length,'REGIONS · '+located.length+' 个已定位')
     +statCard('在线','',on.length+' <small>/ '+all.length+'</small>','ONLINE')
-    +statCard('到三网 · 中位','',median?median.toFixed(0)+' <small>ms</small>':'—',median?'回声默认线路 · 最近1小时 · '+on.length+' 台':'未启用默认四线')
+    +statCard('到河北三网 · 中位','',median?median.toFixed(0)+' <small>ms</small>':'—',median?'回声默认线路 · 最近1小时 · '+on.length+' 台':'未启用默认四线')
     +statCard('离线','',off.length,off.length?esc(off.map(s=>s.name||s.id).join('、')):'全部在线')
     +'</div>';
   const target={x:760,y:163};
@@ -417,7 +440,7 @@ function renderWorldmap(){
     return '<path d="M'+p.x+','+p.y+' Q'+mx+','+my+' '+target.x+','+target.y+'" fill="none" stroke="'+color+'" stroke-width="1.6" '+(isOnline(p.s)?'':'stroke-dasharray="4 4"')+'/>';
   }).join('');
   const dots=pts.map(p=>'<g class="map-dot" data-server="'+esc(p.s.id)+'"><circle cx="'+p.x+'" cy="'+p.y+'" r="15" fill="'+(isOnline(p.s)?'rgba(10,165,200,.18)':'rgba(194,82,105,.18)')+'"/><circle cx="'+p.x+'" cy="'+p.y+'" r="5" fill="'+(isOnline(p.s)?'#0aa5c8':'#c25269')+'" stroke="#fff" stroke-width="2"/></g>').join('');
-  html+='<div class="card panel block"><div class="panel-head"><h3>节点星图</h3><span class="head-note">自动缩放到有节点的区域，可放大缩小、拖动 · 每个节点一条弧线连到三网目标，颜色是最近 1 小时回声</span></div>'
+  html+='<div class="card panel block"><div class="panel-head"><h3>节点星图</h3><span class="head-note">自动缩放到有节点的区域，可放大缩小、拖动 · 每个节点一条弧线连到河北三网目标，颜色是最近 1 小时回声</span></div>'
     +'<div class="map-legend"><span><i class="lg-line" style="background:#0aa5c8"></i>稳定</span><span><i class="lg-line" style="background:#d99a3a"></i>波动 / 部分丢包</span><span><i class="lg-line" style="background:#c25269"></i>丢包</span><span><i class="lg-line dash"></i>离线 / 无数据</span></div>'
     +'<div class="map-wrap2"><svg viewBox="0 0 1000 430" style="transform:scale('+mapZoom+')"><path d="'+WORLD_PATH+'" fill="rgba(164,151,255,.28)" stroke="rgba(164,151,255,.45)"/>'+arcs
     +'<rect x="'+(target.x-8)+'" y="'+(target.y-8)+'" width="16" height="16" transform="rotate(45 '+target.x+' '+target.y+')" fill="#6a48f5"/>'+dots+'</svg>'
