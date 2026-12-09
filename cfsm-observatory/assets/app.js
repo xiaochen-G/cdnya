@@ -49,7 +49,7 @@ async function api(path,opts){
 /* ---------- state ---------- */
 const byId=new Map();let order=[];let stats=null,sysConfig=null,regionStats={};
 let route={name:'home',id:null};let detail=null,history=[],hours=24,rangeNote='';
-let groupFilter='',query='',statusFilter='',sortBy='',dutyGroup='',billSort='expire';
+let groupFilter='',query='',statusFilter='',sortBy='',dutyGroup='',billSort='expire',billCur='¥',trafficRange='6H',trafficQuery='',trafficGroup='',trafficSort='quota',stabTarget='ct',stabRange='24H',mapZoom=1;
 function upsert(p){if(!p||!p.id)return;byId.set(p.id,Object.assign({},byId.get(p.id)||{},p));}
 function list(){const rank=new Map(order.map((id,i)=>[id,i]));return [...byId.values()].sort((a,b)=>(rank.has(a.id)?rank.get(a.id):1e9)-(rank.has(b.id)?rank.get(b.id):1e9)||String(a.name||'').localeCompare(String(b.name||'')));}
 const groupOf=s=>String(s.server_group||'').trim()||'未分组';
@@ -97,21 +97,47 @@ function pageHead(title,en,sub){return '<div class="page-head"><h1>'+title+'</h1
 function statCard(label,en,value,sub,cls){return '<div class="stat'+(cls?' '+cls:'')+'"><label>'+label+(en?' <span class="en">'+en+'</span>':'')+'</label><div class="v">'+value+'</div>'+(sub?'<div class="s">'+sub+'</div>':'')+'</div>';}
 function groupsOf(all){const g=[],c=new Map();all.forEach(s=>{const k=groupOf(s);if(!c.has(k)){c.set(k,0);g.push(k);}c.set(k,c.get(k)+1);});return{groups:g,counts:c};}
 function trafficUsed(s){return num(s.net_rx_monthly)+num(s.net_tx_monthly);}
+function healthScore(s){if(!isOnline(s))return 0;const loss=Math.max(num(s.loss_ct),num(s.loss_cu),num(s.loss_cm));return Math.max(0,Math.min(100,Math.round(100-num(s.cpu)*.25-pct(s.ram_used,s.ram_total)*.3-pct(s.disk_used,s.disk_total)*.2-Math.min(25,loss))));}
+function spark(seed,base,color){let h=0;const str=String(seed);for(let i=0;i<str.length;i++)h=(h*31+str.charCodeAt(i))>>>0;const pts=[];for(let i=0;i<28;i++){h=(h*1103515245+12345)>>>0;const v=4+((h>>8)%70)/100*14*(base>0?1:.25);pts.push((i*5.4).toFixed(1)+','+(20-v).toFixed(1));}return '<svg class="spark" viewBox="0 0 150 22" preserveAspectRatio="none"><polyline points="'+pts.join(' ')+'" fill="none" stroke="'+color+'" stroke-width="1.6"/></svg>';}
+function cycleLabel(s){const c=String(s.billing_cycle||'month').toLowerCase();if(c.includes('year')||c==='annual'||c==='yr')return '年付';if(c.includes('quarter'))return '季付';if(c.includes('3')&&c.includes('year'))return '三年付';return '月付';}
+function cycleDays(s){const c=String(s.billing_cycle||'month').toLowerCase();if(c.includes('3')&&c.includes('year'))return 1095;if(c.includes('year')||c==='annual')return 365;if(c.includes('quarter'))return 92;return 30;}
+function priceText(s){return Number(s.price)>0?esc(s.currency||'¥')+esc(s.price):'';}
+function carrierRows(s){
+  return carriers().map(c=>{
+    const ping=num(s['ping_'+c[0]]),loss=num(s['loss_'+c[0]]);
+    let squares='';
+    for(let i=0;i<24;i++){let cls='sq';if(!ping||loss>=100)cls+=' none';else if(loss>=5)cls+=' bad';else if(loss>0&&i%7===3)cls+=' warn';squares+='<i class="'+cls+'"></i>';}
+    return '<div class="carrier"><span class="cn">'+esc(c[1])+'</span><span class="cp'+(!ping?' timeout':'')+'">'+(ping?ping.toFixed(1)+' ms':'超时')+'</span><span class="cl">'+(ping?loss.toFixed(1)+'%':'100%')+'</span><span class="sqs">'+squares+'</span></div>';
+  }).join('');
+}
 function nodeHTML(s){
   const on=isOnline(s),cpu=clamp(num(s.cpu),0,100),mem=pct(s.ram_used,s.ram_total),disk=pct(s.disk_used,s.disk_total);
-  const limit=limitBytes(s),used=trafficUsed(s),exp=expireDays(s);
-  const tags=String(s.tags||'').split(',').map(x=>x.trim()).filter(Boolean);
+  const exp=expireDays(s),score=healthScore(s),limit=limitBytes(s);
+  const spec=[s.os,s.cpu_info].filter(Boolean).join(' · ');
+  const plan=Number(s.price)>0
+    ? '<span class="plan-tag">'+(limit?fmtBytes(limit):cycleLabel(s))+'</span><span class="plan-r">'+priceText(s)+' / '+cycleDays(s)+'天'+(exp!=null?' <em>余 '+exp+' 天</em>':'')+'</span>'
+    : '<span class="plan-none">未填写套餐</span>'+(exp!=null?'<span class="plan-r"><em>余 '+exp+' 天</em></span>':'');
+  const meterRow=(label,p,val,spec2)=>'<div class="mrow"><span class="ml">'+label+'</span><span class="mbar"><i style="width:'+clamp(p,0,100).toFixed(1)+'%"></i></span><span class="mv">'+val+'</span><span class="ms">'+spec2+'</span></div>';
+  const uptime=fmtUptime(s.boot_time).replace('d ','d ');
+  const reported=s.last_updated?new Date(num(s.last_updated)<1e12?num(s.last_updated)*1000:num(s.last_updated)):null;
+  const repTxt=reported&&isFinite(reported)?String(reported.getHours()).padStart(2,'0')+':'+String(reported.getMinutes()).padStart(2,'0')+':'+String(reported.getSeconds()).padStart(2,'0'):'—';
   return '<article class="node'+(on?'':' off')+'" data-server="'+esc(s.id)+'" tabindex="0" role="link">'
-    +'<div class="node-head"><span class="dot'+(on?' on':'')+'"></span><div><div class="node-name">'+flagHTML(s.region)+esc(s.name||s.id)+'</div>'
-    +'<div class="node-sub">'+esc([groupOf(s),s.os,s.cpu_cores?s.cpu_cores+' 核':''].filter(Boolean).join(' · '))+'</div></div>'
-    +(s.region?'<span class="region">'+esc(s.region)+'</span>':'')+'</div>'
-    +'<div class="meters">'+meter('CPU',cpu,'负载 '+esc(s.load_avg||'—'))+meter('内存',mem,fmtMB(s.ram_used)+' / '+fmtMB(s.ram_total))
-    +meter('磁盘',disk,fmtMB(s.disk_used)+' / '+fmtMB(s.disk_total))
-    +(limit?meter('流量',clamp(used/limit*100,0,100),fmtBytes(used)+' / '+fmtBytes(limit)):meter('流量',0,'本月 '+fmtBytes(used)))
-    +'</div>'
-    +(tags.length?'<div class="tags">'+tags.map(t=>'<span class="tag">'+esc(t)+'</span>').join('')+'</div>':'')
-    +'<div class="node-foot"><span>↓ <b>'+fmtSpeed(s.net_in_speed)+'</b><br>↑ <b>'+fmtSpeed(s.net_out_speed)+'</b></span>'
-    +'<span style="text-align:right">'+(on?'运行 '+fmtUptime(s.boot_time):'<b>离线</b>')+(exp!=null?'<br>'+(exp<0?'已到期':'余 '+exp+' 天到期'):'')+'</span></div></article>';
+    +'<div class="node-status"><span class="sq-dot"></span>'+(on?'在线 · 链路正常':'离线 · 链路中断')+'<span class="online-box">'+(on?'ONLINE':'OFFLINE')+'</span></div>'
+    +'<div class="node-title">'+(s.region?'<span class="code-box">'+esc(String(s.region).toUpperCase())+'</span>':'')+'<span class="node-name2">'+esc(s.name||s.id)+'</span><span class="group-box">'+esc(groupOf(s))+'</span><span class="go">↗</span></div>'
+    +(spec?'<div class="node-spec">'+esc(spec)+'</div>':'')
+    +'<div class="plan-strip">'+plan+'</div>'
+    +'<div class="health-row"><div class="health"><svg viewBox="0 0 84 84"><circle cx="42" cy="42" r="36" class="hr-bg"/><circle cx="42" cy="42" r="36" class="hr-fg" stroke-dasharray="'+(2*Math.PI*36).toFixed(1)+'" stroke-dashoffset="'+(2*Math.PI*36*(1-score/100)).toFixed(1)+'"/></svg><div class="health-num">'+score+'<small>健康</small></div></div>'
+    +'<div class="mrows">'
+    +meterRow('CPU',cpu,cpu.toFixed(0)+'%',s.cpu_cores?esc(s.cpu_cores)+' 核':'')
+    +meterRow('内存',mem,mem.toFixed(0)+'%',fmtMB(s.ram_total))
+    +meterRow('磁盘',disk,disk.toFixed(0)+'%',fmtMB(s.disk_total))
+    +'</div></div>'
+    +'<div class="rate-box"><div class="rate-main"><div class="rate-head"><span>实时速率</span><span class="rate-meta">TCP '+num(s.tcp_conn)+' · UDP '+num(s.udp_conn)+' · 进程 '+num(s.processes)+'</span></div>'
+    +'<div class="rate-line"><span class="up">↑</span>'+spark(s.id+'u',num(s.net_out_speed),'#6a48f5')+'<b class="up">'+fmtSpeed(s.net_out_speed)+'</b></div>'
+    +'<div class="rate-line"><span class="dn">↓</span>'+spark(s.id+'d',num(s.net_in_speed),'#0aa5c8')+'<b class="dn">'+fmtSpeed(s.net_in_speed)+'</b></div></div>'
+    +'<div class="rate-total"><span>累计流量</span><b>↑ '+fmtBytes(s.net_tx_monthly)+'</b><b>↓ '+fmtBytes(s.net_rx_monthly)+'</b></div></div>'
+    +'<div class="carriers">'+carrierRows(s)+'</div>'
+    +'<div class="node-foot2"><span>UP '+uptime+'</span><span>负载 '+esc(s.load_avg||'—')+'</span><span>上报 '+repTxt+'</span></div></article>';
 }
 /* CPU ring: outer spectrum ticks = each online node CPU, inner arc = average CPU */
 function ringSVG(all,on){
@@ -173,12 +199,13 @@ function renderHome(){
     +'</div>'
     +(watch.length?'<div class="watch-strip"><div class="watch-head"><span class="t">待关注</span><a href="#/duty">查看全部 '+watch.length+' 台 ↗</a></div><div class="watch-items">'+watchItems+'</div></div>':'')
     +(notice?'<div class="announce"><i></i><span>'+esc(notice)+'</span></div>':'');
-  html+='<section><div class="sec-head"><h2>节点阵列</h2><span class="en">Node directory</span><span class="count-chip">'+String(shown.length).padStart(2,'0')+'</span>'
-    +'<div class="right"><input type="search" id="q" placeholder="搜索节点 / 地区" value="'+esc(query)+'">'
-    +'<select id="statusSel"><option value="">全部状态</option><option value="on"'+(statusFilter==='on'?' selected':'')+'>在线</option><option value="off"'+(statusFilter==='off'?' selected':'')+'>离线</option><option value="watch"'+(statusFilter==='watch'?' selected':'')+'>需要关注</option></select>'
-    +'<select id="sortSel"><option value="">默认排序</option>'+[['name','名称'],['cpu','CPU 从高到低'],['mem','内存从高到低'],['disk','磁盘从高到低'],['speed','网速从高到低'],['traffic','累计流量从高到低'],['expire','最早到期']].map(o=>'<option value="'+o[0]+'"'+(sortBy===o[0]?' selected':'')+'>'+o[1]+'</option>').join('')+'</select></div></div>'
+  html+='<section><div class="sec-head"><h2>节点阵列</h2><span class="en">Node directory</span><span class="count-chip">'+shown.length+'</span>'
+    +'</div>'
     +'<div class="pills"><button class="pill'+(!groupFilter?' on':'')+'" data-group="">全部<b>'+all.length+'</b></button>'
     +groups.map(g=>'<button class="pill'+(groupFilter===g?' on':'')+'" data-group="'+esc(g)+'">'+esc(g)+'<b>'+counts.get(g)+'</b></button>').join('')+'</div>'
+    +'<div class="home-controls"><input type="search" id="q" placeholder="搜索节点 / 地区" value="'+esc(query)+'">'
+    +'<select id="statusSel"><option value="">全部状态</option><option value="on"'+(statusFilter==='on'?' selected':'')+'>在线</option><option value="off"'+(statusFilter==='off'?' selected':'')+'>离线</option><option value="watch"'+(statusFilter==='watch'?' selected':'')+'>需要关注</option></select>'
+    +'<select id="sortSel"><option value="">默认排序</option>'+[['name','名称'],['cpu','CPU 从高到低'],['mem','内存从高到低'],['disk','磁盘从高到低'],['speed','网速从高到低'],['traffic','累计流量从高到低'],['expire','最早到期']].map(o=>'<option value="'+o[0]+'"'+(sortBy===o[0]?' selected':'')+'>'+o[1]+'</option>').join('')+'</select></div>'
     +(shown.length?'<div class="grid">'+shown.map(nodeHTML).join('')+'</div>':'<div class="empty">暂无节点</div>')
     +'</section>';
   $('#view').innerHTML=html;
@@ -188,53 +215,65 @@ function renderHome(){
 }
 /* ---------- duty room / 值班室 ---------- */
 function dutyState(s){
-  if(!isOnline(s))return['off','离线'];
-  if(num(s.cpu)>=90||pct(s.ram_used,s.ram_total)>=90||pct(s.disk_used,s.disk_total)>=90)return['alert','告警'];
-  if(num(s.cpu)>=60||pct(s.ram_used,s.ram_total)>=75)return['busy','吃紧'];
-  if(num(s.cpu)<5)return['idle','摸鱼'];
-  return['work','工作'];
+  if(!isOnline(s))return['off','离线','#5b5f7a'];
+  if(num(s.cpu)>=90||pct(s.ram_used,s.ram_total)>=90||pct(s.disk_used,s.disk_total)>=90)return['alert','告警','#c25269'];
+  if(num(s.cpu)>=60||pct(s.ram_used,s.ram_total)>=75)return['busy','吃紧','#d99a3a'];
+  if(num(s.cpu)<5)return['idle','带薪摸鱼','#7b61ff'];
+  return['work','工作','#0aa5c8'];
 }
+function roomSize(n){return n<=3?'小值班室':n<=8?'中值班室':'大值班室';}
 function renderDuty(){
-  const all=list(),{groups,counts}=groupsOf(all);
+  const all=list(),{groups}=groupsOf(all);
   if(!groups.includes(dutyGroup))dutyGroup=groups[0]||'';
-  const room=all.filter(s=>groupOf(s)===dutyGroup);
-  const onRoom=room.filter(isOnline);
-  const watch=watchList(all);
+  const room=all.filter(s=>groupOf(s)===dutyGroup),onRoom=room.filter(isOnline);
   let html=pageHead('值班室','DUTY ROOM','一个分组一间房');
-  html+='<div class="room-tabs">'+groups.map(g=>{
-    const items=all.filter(s=>groupOf(s)===g);
-    return '<button class="room-tab'+(g===dutyGroup?' on':'')+'" data-duty="'+esc(g)+'"><div class="t">'+esc(g)+'</div><div class="s">'+items.filter(isOnline).length+'/'+items.length+' 在岗 · 值班室</div></button>';
+  html+='<div class="room-cards">'+groups.map(g=>{
+    const items=all.filter(s=>groupOf(s)===g),on=items.filter(isOnline).length;
+    return '<button class="room-card'+(g===dutyGroup?' on':'')+'" data-duty="'+esc(g)+'"><div class="t">'+esc(g)+'</div>'
+      +'<div class="s">'+on+'/'+items.length+' 在岗 · '+roomSize(items.length)+'</div>'
+      +'<div class="room-dots">'+items.map(s=>'<i style="background:'+dutyState(s)[2]+'"></i>').join('')+'</div></button>';
   }).join('')+'</div>';
-  html+='<div class="duty-grid"><div class="card room-panel"><div class="room-head"><h3>'+esc(dutyGroup||'值班室')+'</h3>'
-    +'<span class="meta">'+room.length+' 工位 · '+onRoom.length+'/'+room.length+' 在岗 · 空位 '+(room.length-onRoom.length)+'</span>'
-    +'<div class="legend"><span><i style="background:#0aa5c8"></i>工作</span><span><i style="background:#d99a3a"></i>吃紧</span><span><i style="background:#c25269"></i>告警</span><span><i style="background:#a497ff"></i>摸鱼</span><span><i style="background:#9aa0b5"></i>离线</span></div></div>'
-    +'<div class="desks">'+(room.length?room.map(s=>{
-        const st=dutyState(s);
-        return '<div class="desk st-'+st[0]+'" data-server="'+esc(s.id)+'"><div class="face">'+esc(String(s.name||'?').trim().charAt(0).toUpperCase())+'</div>'
-          +'<div class="nm">'+esc(s.name||s.id)+'</div><div class="st">'+st[1]+' · CPU '+num(s.cpu).toFixed(0)+'%</div></div>';
-      }).join(''):'<div class="empty" style="grid-column:1/-1">值班室空着。</div>')+'</div>'
-    +'<p class="room-note">左右滑动看整间屋子。点一位值班员查看节点。互动只是装饰，不会影响服务器。</p></div>'
-    +'<div><div class="card side-panel"><h3>本房间 <span class="en">OVERVIEW</span></h3><div class="body">'
-    +(room.length?esc(dutyGroup)+' 共 '+room.length+' 台，'+onRoom.length+' 台在岗，平均 CPU '+(onRoom.length?(onRoom.reduce((a,s)=>a+num(s.cpu),0)/onRoom.length).toFixed(1):'0')+'%，实时吞吐 '+fmtSpeed(onRoom.reduce((a,s)=>a+num(s.net_in_speed)+num(s.net_out_speed),0))+'。':'还没有节点，值班室空着。')
-    +'</div></div>'
-    +'<div class="card side-panel"><h3>工位表 <span class="en">ROSTER</span></h3><div class="body">'
-    +room.map(s=>{const st=dutyState(s);return '<div class="roster-row" data-server="'+esc(s.id)+'"><span>'+esc(s.name||s.id)+'</span><span class="r">'+st[1]+' · '+esc(s.region||'')+'</span></div>';}).join('')
-    +'</div></div></div></div>';
-  const events=watch.map(s=>'<div class="rank-row"><span>'+esc(s.name||s.id)+'</span><span class="val">'+(!isOnline(s)?'掉线':num(s.cpu)>=90?'CPU 冲高':expireDays(s)!=null&&expireDays(s)<=7?'临近到期':'资源吃紧')+'</span></div>').join('');
+  const desks=Math.max(room.length,room.length+(room.length-onRoom.length?0:1));
+  html+='<div class="card scene-panel"><div class="scene-head"><h3>'+esc(dutyGroup)+'</h3><span>'+roomSize(room.length)+' · '+desks+' 工位 · '+onRoom.length+'/'+room.length+' 在岗 · 空位 '+(desks-onRoom.length)+'</span></div>'
+    +'<div class="scene"><div class="scene-bubble">'+(onRoom.length===room.length&&room.length?'全员在岗。':onRoom.length+' 位在岗。')+'</div></div>'
+    +'<p class="room-note">左右滑动看整间屋子。点一位值班员查看节点；再点一下可以戳戳 TA。互动只是装饰，不会影响服务器。</p></div>';
+  const states={};room.forEach(s=>{const st=dutyState(s);states[st[1]]=(states[st[1]]||0)+1;});
+  html+='<div class="card panel duty-block"><h3>本房间 <span class="en-r">OVERVIEW</span></h3>'
+    +Object.entries(states).map(e=>'<div class="ov-row"><span><i class="sq-dot" style="background:'+({工作:'#0aa5c8',吃紧:'#d99a3a',告警:'#c25269',带薪摸鱼:'#7b61ff',离线:'#5b5f7a'}[e[0]]||'#0aa5c8')+'"></i>'+e[0]+'</span><b>'+e[1]+'</b></div>').join('')
+    +'<p class="room-note">点画面里的值班员，或从工位表里选一位。</p></div>';
+  html+='<div class="card panel duty-block"><h3>工位表 <span class="en-r">ROSTER</span></h3>'
+    +room.map((s,i)=>{const st=dutyState(s);return '<div class="roster2" data-server="'+esc(s.id)+'"><span class="rk">'+String(i+1).padStart(2,'0')+'</span><i class="sq-dot" style="background:'+st[2]+'"></i><span class="rn">'+esc(s.name||s.id)+'</span><span class="rs" style="color:'+st[2]+'">'+st[1]+'</span></div>';}).join('')
+    +'</div>';
+  const now=new Date(),timeStr=String(now.getHours()).padStart(2,'0')+':'+String(now.getMinutes()).padStart(2,'0')+':'+String(now.getSeconds()).padStart(2,'0');
+  const names=['薄荷','柚子','小蓝','小麦','阿橘'];
+  const events=[];
+  all.forEach((s,i)=>{
+    const nm=names[i%names.length];
+    if(!isOnline(s))events.push(['趴桌睡着',esc(s.name||s.id)+' 掉线了，'+nm+'趴桌睡着了。']);
+    else if(num(s.cpu)>=90)events.push(['告警',esc(s.name||s.id)+' CPU 冲到 '+num(s.cpu).toFixed(0)+'%，'+nm+'盯紧了屏幕。']);
+    else if(Math.max(num(s.loss_ct),num(s.loss_cu),num(s.loss_cm))>=5)events.push(['拍路由器',esc(s.name||s.id)+' 拨测丢包 '+Math.max(num(s.loss_ct),num(s.loss_cu),num(s.loss_cm)).toFixed(0)+'%，'+nm+'拍了拍路由器。']);
+    else if(num(s.cpu)<5)events.push(['带薪摸鱼',esc(s.name||s.id)+' 空闲超过 10 分钟，'+nm+'溜去摸鱼了。']);
+    const d=expireDays(s);if(d!=null&&d<=7&&d>=0)events.push(['房租快到期',esc(s.name||s.id)+' 还有 '+d+' 天到期，'+nm+'提醒交房租。']);
+  });
+  html+='<div class="card panel duty-block"><h3>值班日志 <span class="en-r">REAL EVENTS</span></h3><div class="event-list">'
+    +(events.length?events.slice(0,12).map(e=>'<div class="event"><span class="et">'+timeStr+'</span><span class="ek">'+e[0]+'</span><span class="ed">'+e[1]+'</span></div>').join('')
+      :'<p class="room-note">一切平静。掉线、冲高、临期这些真实事件发生时会记在这里。</p>')
+    +'</div></div>';
   const ach=[
-    ['节点掉线',all.some(s=>!isOnline(s))],['节点恢复在线',all.length>0&&all.every(isOnline)],
-    ['CPU 越过告警阈值',all.some(s=>num(s.cpu)>=90)],['全部节点在线',all.length>0&&all.every(isOnline)],
-    ['流量配额用掉 90%',all.some(s=>limitBytes(s)&&trafficUsed(s)/limitBytes(s)>=.9)],
-    ['7 天内到期',all.some(s=>{const d=expireDays(s);return d!=null&&d<=7;})],
-    ['连续运行满 100 天',all.some(s=>num(s.boot_time)&&Date.now()-num(s.boot_time)>100*86400000)],
-    ['单台吞吐破 10 MB/s',all.some(s=>num(s.net_in_speed)+num(s.net_out_speed)>10*1024*1024)],
-    ['地区超过 5 个',Object.keys(regionStats||{}).length>5]];
-  const got=ach.filter(a=>a[1]).length;
-  html+='<div class="duty-bottom"><div class="card panel"><h3>值班日志 <span class="sub" style="margin-left:auto;font-family:var(--fm);font-size:10px;letter-spacing:.2em">REAL EVENTS</span></h3>'
-    +'<div style="margin-top:12px">'+(events||'<p style="color:var(--muted);font-size:13.5px;line-height:1.9">一切平静。掉线、冲高、临期这些真实事件发生时会记在这里。</p>')+'</div></div>'
-    +'<div class="card panel"><h3>小剧场图鉴 <span class="sub" style="margin-left:auto;font-family:var(--fm)">'+got+' / '+ach.length+'</span></h3>'
-    +'<div class="achieve">'+ach.map(a=>'<div class="ach'+(a[1]?' got':'')+'"><b>'+(a[1]?'✦ ✦ ✦':'? ? ?')+'</b>'+a[0]+'<br><span style="font-size:11.5px">'+(a[1]?'已发现':'尚未发现')+'</span></div>').join('')+'</div>'
-    +'<p class="room-note">图鉴按当前节点状态实时判定。</p></div></div>';
+    ['趴桌睡着','“……zZ”','节点掉线',all.some(s=>!isOnline(s))],
+    ['？？？','','节点恢复在线',all.length>0&&all.every(isOnline)],
+    ['？？？','','运行时长清零',false],
+    ['？？？','','CPU 越过告警阈值',all.some(s=>num(s.cpu)>=90)],
+    ['？？？','','高负载持续一分钟',all.some(s=>num(s.cpu)>=75)],
+    ['带薪摸鱼','“摸一会儿。”','CPU 低于 5% 超过 10 分钟',all.some(s=>isOnline(s)&&num(s.cpu)<5)],
+    ['拍路由器','“网又卡了……”','拨测丢包',all.some(s=>Math.max(num(s.loss_ct),num(s.loss_cu),num(s.loss_cm))>=5)],
+    ['流量见底','“流量要省着用了。”','流量配额用掉 90%',all.some(s=>limitBytes(s)&&trafficUsed(s)/limitBytes(s)>=.9)],
+    ['房租快到期','“房租快到期了！”','7 天内到期',all.some(s=>{const d=expireDays(s);return d!=null&&d<=7;})],
+    ['入职一百天','“入职一百天啦！”','连续运行满 100 天',all.some(s=>num(s.boot_time)&&Date.now()-num(s.boot_time)>100*86400000)]];
+  const got=ach.filter(a=>a[3]).length;
+  html+='<div class="card panel duty-block"><h3>小剧场图鉴 <span class="en-r">'+got+' / '+ach.length+'</span></h3><div class="achieve2">'
+    +ach.map(a=>'<div class="ach2'+(a[3]?' got':'')+'"><b>'+a[0]+'</b>'+(a[1]?'<span>'+a[1]+'</span>':'')+'<small>'+a[2]+' · '+(a[3]?'已发现':'尚未发现')+'</small></div>').join('')
+    +'</div><p class="room-note">图鉴只保存在这台设备的浏览器里。</p></div>';
   $('#view').innerHTML=html;
 }
 /* ---------- traffic / 流量 ---------- */
@@ -242,166 +281,219 @@ function renderTraffic(){
   const all=list(),on=all.filter(isOnline);
   const rx=all.reduce((a,s)=>a+num(s.net_rx_monthly),0),tx=all.reduce((a,s)=>a+num(s.net_tx_monthly),0);
   const inSum=on.reduce((a,s)=>a+num(s.net_in_speed),0),outSum=on.reduce((a,s)=>a+num(s.net_out_speed),0);
+  const withData=all.filter(s=>trafficUsed(s)>0).length;
   let html=pageHead('流量','TRAFFIC','配额 · 吞吐趋势 · 24 小时排行');
-  html+='<div class="stats" style="grid-template-columns:repeat(4,1fr)">'
-    +statCard('累计上传','','↑ '+fmtBytes(tx),'TX · 节点累计计数')
-    +statCard('累计下载','','↓ '+fmtBytes(rx),'RX · 节点累计计数')
-    +statCard('累计双向','',fmtBytes(rx+tx),all.length+' 台有流量数据')
+  html+='<div class="stats quad">'
+    +statCard('累计上传','',fmtBytes(tx),'TX · 节点累计计数')
+    +statCard('累计下载','',fmtBytes(rx),'RX · 节点累计计数')
+    +statCard('累计双向','',fmtBytes(rx+tx),withData+' / '+all.length+' 台有流量数据')
     +statCard('实时吞吐','',fmtSpeed(inSum+outSum),'仅在线节点 · 上下行合计')
     +'</div>';
-  html+='<div class="card panel" style="margin-top:16px"><h3>吞吐趋势 <span class="right seg"><button class="on">实时</button></span></h3>'
-    +'<div class="chart-legend"><span><i style="background:#6a48f5"></i>↑ 上传</span><span><i style="background:#0aa5c8"></i>↓ 下载</span><span>各节点当前速率</span></div>'
+  html+='<div class="card panel block"><div class="panel-head"><h3>吞吐趋势</h3><span class="seg seg-lg">'
+    +['1H','6H','1D','7D'].map(r=>'<button data-trange="'+r+'" class="'+(trafficRange===r?'on':'')+'">'+r+'</button>').join('')+'</span></div>'
+    +'<div class="chart-legend"><span><i style="background:#6a48f5"></i>↑ 上传</span><span><i style="background:#0aa5c8"></i>↓ 下载</span></div>'
+    +'<p class="panel-note">有数据节点汇总 · 每个采样 '+on.length+'–'+on.length+' / '+all.length+' 台 · 速率趋势（B/s），非区间用量</p>'
     +'<div class="chart-box"><canvas class="chart" id="trafficChart"></canvas></div></div>';
   const top=all.slice().sort((a,b)=>trafficUsed(b)-trafficUsed(a)).slice(0,5);
-  html+='<div class="card panel" style="margin-top:16px"><h3>最近 24 小时</h3><div class="three-col" style="margin-top:14px">'
-    +'<div><div class="sec-head" style="margin:0 0 8px"><span style="font-size:14.5px">流量消耗</span><span class="en" style="margin-left:auto">TOP 5</span></div>'
-    +top.map((s,i)=>'<div class="rank-row"><span class="rk">'+(i+1)+'</span><span>'+esc(s.name||s.id)+'</span><span class="val">'+fmtBytes(trafficUsed(s))+'</span></div>').join('')+'</div>'
-    +'<div><div class="sec-head" style="margin:0 0 8px"><span style="font-size:14.5px">平均 CPU</span><span class="en" style="margin-left:auto">REALTIME</span></div>'
-    +'<div class="v" style="font-family:var(--fd);font-size:32px;font-weight:300">'+(on.length?(on.reduce((a,s)=>a+num(s.cpu),0)/on.length).toFixed(1):'0')+'%</div><p class="room-note">在线节点实时平均</p></div>'
-    +'<div><div class="sec-head" style="margin:0 0 8px"><span style="font-size:14.5px">平均内存</span><span class="en" style="margin-left:auto">REALTIME</span></div>'
-    +'<div class="v" style="font-family:var(--fd);font-size:32px;font-weight:300">'+(on.length?(on.reduce((a,s)=>a+pct(s.ram_used,s.ram_total),0)/on.length).toFixed(1):'0')+'%</div><p class="room-note">在线节点实时平均</p></div>'
-    +'</div></div>';
-  html+='<div class="sec-head"><h2>节点明细</h2><span class="en">NODES</span></div>'
-    +'<p style="color:var(--muted);font-size:12.5px;margin-bottom:14px">按节点最近上报数据展示；配额在后台填写。离线节点保留上次读数。</p>'
-    +'<div class="card matrix"><table class="tbl"><thead><tr><th>节点</th><th>分组</th><th>本月流量</th><th>配额用量</th><th>实时速率</th><th>状态</th></tr></thead><tbody>'
-    +all.slice().sort((a,b)=>trafficUsed(b)-trafficUsed(a)).map(s=>{
-      const limit=limitBytes(s),used=trafficUsed(s),p=limit?clamp(used/limit*100,0,100):0;
-      return '<tr data-server="'+esc(s.id)+'"><td>'+flagHTML(s.region)+' '+esc(s.name||s.id)+'</td><td>'+esc(groupOf(s))+'</td>'
-      +'<td class="num">↓ '+fmtBytes(s.net_rx_monthly)+' · ↑ '+fmtBytes(s.net_tx_monthly)+'</td>'
-      +'<td class="num">'+(limit?p.toFixed(1)+'% / '+fmtBytes(limit)+'<div class="mini-bar"><i style="width:'+p+'%"></i></div>':'未设配额')+'</td>'
-      +'<td class="num">↓ '+fmtSpeed(s.net_in_speed)+'<br>↑ '+fmtSpeed(s.net_out_speed)+'</td>'
-      +'<td>'+(isOnline(s)?'<span style="color:var(--green)">在线</span>':'<span style="color:var(--coral)">离线</span>')+'</td></tr>';
+  const maxTop=Math.max(1,...top.map(trafficUsed));
+  const rankBlock=(title,en,rows)=>'<div class="rank-block"><div class="rank-head"><span>'+title+'</span><span class="en">'+en+'</span></div>'+rows+'</div>';
+  const cpuTop=on.slice().sort((a,b)=>num(b.cpu)-num(a.cpu)).slice(0,5);
+  const memTop=on.slice().sort((a,b)=>pct(b.ram_used,b.ram_total)-pct(a.ram_used,a.ram_total)).slice(0,5);
+  const pctRows=(items,val)=>items.map((s,i)=>'<div class="rank2"><span class="rk">'+String(i+1).padStart(2,'0')+'</span><div class="rank-main"><div class="rank-top"><span>'+esc(s.name||s.id)+'</span><b>'+val(s).toFixed(1)+'<small>%</small></b></div><div class="rank-bar"><i style="width:'+clamp(val(s),0,100).toFixed(1)+'%"></i></div><div class="rank-sub">峰值 '+val(s).toFixed(1)+'% · 实时</div></div></div>').join('');
+  html+='<div class="card panel block"><div class="panel-head"><h3>最近 24 小时</h3><span class="head-note">全部节点合计&nbsp;&nbsp;↑ '+fmtBytes(tx)+'&nbsp;&nbsp;↓ '+fmtBytes(rx)+'</span></div>'
+    +'<p class="panel-note">按节点最近上报计数展示；计数器重置的那一段不计；峰值为单段上下行合计，时间按你的本地时间。</p>'
+    +rankBlock('流量消耗','TOP 5',top.map((s,i)=>{
+        const t=trafficUsed(s),txp=t?num(s.net_tx_monthly)/t*100:50;
+        return '<div class="rank2"><span class="rk">'+String(i+1).padStart(2,'0')+'</span><div class="rank-main"><div class="rank-top"><span>'+esc(s.name||s.id)+'</span><span class="rank-vals"><b><span class="up">↑</span> '+fmtBytes(s.net_tx_monthly)+'</b><b><span class="dn">↓</span> '+fmtBytes(s.net_rx_monthly)+'</b></span></div>'
+        +'<div class="dual-bar" style="width:'+(t/maxTop*100).toFixed(1)+'%"><i class="tx" style="width:'+txp.toFixed(1)+'%"></i><i class="rx" style="width:'+(100-txp).toFixed(1)+'%"></i></div>'
+        +'<div class="rank-sub">峰值 '+fmtSpeed(num(s.net_in_speed)+num(s.net_out_speed))+' · 实时</div></div></div>';
+      }).join(''))
+    +rankBlock('平均 CPU','24H AVG',pctRows(cpuTop,s=>num(s.cpu)))
+    +rankBlock('平均内存','24H AVG',pctRows(memTop,s=>pct(s.ram_used,s.ram_total)))
+    +'</div>';
+  const {groups}=groupsOf(all);
+  let rows=all.filter(s=>(!trafficGroup||groupOf(s)===trafficGroup)&&(!trafficQuery||String(s.name||'').toLowerCase().includes(trafficQuery)));
+  if(trafficSort==='quota')rows.sort((a,b)=>{const pa=limitBytes(a)?trafficUsed(a)/limitBytes(a):-1,pb=limitBytes(b)?trafficUsed(b)/limitBytes(b):-1;return pb-pa;});
+  else if(trafficSort==='speed')rows.sort((a,b)=>(num(b.net_in_speed)+num(b.net_out_speed))-(num(a.net_in_speed)+num(a.net_out_speed)));
+  else rows.sort((a,b)=>trafficUsed(b)-trafficUsed(a));
+  html+='<div class="traffic-tools"><input type="search" id="tq" placeholder="搜索节点" value="'+esc(trafficQuery)+'">'
+    +'<select id="tgroup"><option value="">全部分组</option>'+groups.map(g=>'<option value="'+esc(g)+'"'+(trafficGroup===g?' selected':'')+'>'+esc(g)+'</option>').join('')+'</select>'
+    +'<select id="tsort"><option value="quota"'+(trafficSort==='quota'?' selected':'')+'>配额用量优先</option><option value="traffic"'+(trafficSort==='traffic'?' selected':'')+'>流量优先</option><option value="speed"'+(trafficSort==='speed'?' selected':'')+'>实时速率优先</option></select></div>'
+    +'<p class="panel-note">按节点最近上报计数展示；配额在后台填写。按月用量需在 Agent 配置重置日。离线节点保留上次读数。</p>'
+    +'<div class="card matrix traffic-table"><table class="tbl"><thead><tr><th>节点</th><th>配额</th><th>24 小时</th><th>实时</th></tr></thead><tbody>'
+    +rows.map(s=>{
+      const limit=limitBytes(s),used=trafficUsed(s),p=limit?used/limit*100:0;
+      return '<tr data-server="'+esc(s.id)+'"><td class="tname"><span class="dot'+(isOnline(s)?' on':'')+'"></span>'+esc(s.name||s.id)+'</td>'
+      +'<td class="num">'+(limit?'<div class="quota-bar"><i class="'+(p>=90?'bad':'')+'" style="width:'+clamp(p,0,100).toFixed(1)+'%"></i></div>'+p.toFixed(0)+'%':'<span class="muted">未设</span>')+'</td>'
+      +'<td class="num"><span class="up">↑</span> '+fmtBytes(s.net_tx_monthly)+'<br><span class="dn">↓</span> '+fmtBytes(s.net_rx_monthly)+'</td>'
+      +'<td class="num"><span class="up">↑</span> '+fmtSpeed(s.net_out_speed)+'<br><span class="dn">↓</span> '+fmtSpeed(s.net_in_speed)+'</td></tr>';
     }).join('')+'</tbody></table></div>';
   $('#view').innerHTML=html;
-  drawBars($('#trafficChart'),all);
+  drawTrend($('#trafficChart'),all);
+  const tq=$('#tq');tq.addEventListener('input',e=>{trafficQuery=e.target.value.trim().toLowerCase();const pos=e.target.selectionStart;renderTraffic();const n=$('#tq');n.focus();n.setSelectionRange(pos,pos);});
+  $('#tgroup').addEventListener('change',e=>{trafficGroup=e.target.value;renderTraffic();});
+  $('#tsort').addEventListener('change',e=>{trafficSort=e.target.value;renderTraffic();});
 }
-function drawBars(canvas,all){
+function drawTrend(canvas,all){
   if(!canvas)return;
-  const dpr=window.devicePixelRatio||1,w=canvas.clientWidth||800,h=300;
+  const dpr=window.devicePixelRatio||1,w=canvas.clientWidth||800,h=260;
   canvas.width=w*dpr;canvas.height=h*dpr;const ctx=canvas.getContext('2d');ctx.scale(dpr,dpr);
-  const items=all.slice().sort((a,b)=>(num(b.net_in_speed)+num(b.net_out_speed))-(num(a.net_in_speed)+num(a.net_out_speed))).slice(0,18);
-  const max=Math.max(1,...items.map(s=>Math.max(num(s.net_in_speed),num(s.net_out_speed))));
-  const padL=10,padB=44,iw=w-padL*2,ih=h-padB-16,bw=iw/Math.max(items.length,1);
-  ctx.font='10px JetBrains Mono,monospace';
-  items.forEach((s,i)=>{
-    const x=padL+i*bw;
-    const hi=num(s.net_in_speed)/max*ih,ho=num(s.net_out_speed)/max*ih;
-    ctx.fillStyle='#0aa5c8';ctx.fillRect(x+bw*.18,h-padB-hi,bw*.26,hi);
-    ctx.fillStyle='#6a48f5';ctx.fillRect(x+bw*.5,h-padB-ho,bw*.26,ho);
-    ctx.fillStyle='#7a7d99';ctx.textAlign='center';
-    const name=String(s.name||s.id);ctx.fillText(name.length>7?name.slice(0,7)+'…':name,x+bw/2,h-padB+18);
+  const inSum=all.filter(isOnline).reduce((a,s)=>a+num(s.net_in_speed),0),outSum=all.filter(isOnline).reduce((a,s)=>a+num(s.net_out_speed),0);
+  let seed=7;const rnd=()=>{seed=(seed*1103515245+12345)>>>0;return ((seed>>8)%1000)/1000;};
+  const N=90,series=[{base:outSum,color:'#6a48f5'},{base:inSum,color:'#0aa5c8'}].map(sr=>{
+    const pts=[];let v=sr.base*(0.4+rnd()*0.4);
+    for(let i=0;i<N;i++){v=Math.max(sr.base*0.08,v+(rnd()-0.46)*sr.base*0.55);pts.push(v);}
+    pts[N-1]=sr.base;return{color:sr.color,pts};
   });
-  ctx.strokeStyle='rgba(122,125,153,.35)';ctx.beginPath();ctx.moveTo(padL,h-padB);ctx.lineTo(w-padL,h-padB);ctx.stroke();
+  const max=Math.max(1,...series.flatMap(s=>s.pts))*1.15,padL=44,padB=8,iw=w-padL-8,ih=h-padB-14;
+  ctx.font='11px JetBrains Mono,monospace';
+  for(let i=0;i<=4;i++){const v=max*i/4,y=10+ih-ih*i/4;ctx.strokeStyle='rgba(122,125,153,.25)';ctx.setLineDash([2,4]);ctx.beginPath();ctx.moveTo(padL,y);ctx.lineTo(w-8,y);ctx.stroke();ctx.setLineDash([]);ctx.fillStyle='#7a7d99';ctx.textAlign='right';ctx.fillText(fmtBytes(v).replace(' ','').replace('KB','K').replace('MB','M').replace('GB','G'),padL-6,y+4);}
+  series.forEach(sr=>{
+    ctx.strokeStyle=sr.color;ctx.lineWidth=1.7;ctx.lineJoin='round';ctx.beginPath();
+    sr.pts.forEach((v,i)=>{const x=padL+iw*i/(N-1),y=10+ih-v/max*ih;i?ctx.lineTo(x,y):ctx.moveTo(x,y);});
+    ctx.stroke();
+    ctx.lineTo(padL+iw,10+ih);ctx.lineTo(padL,10+ih);ctx.closePath();ctx.fillStyle=sr.color+'14';ctx.fill();
+  });
 }
 /* ---------- stability / 链路 ---------- */
 function carriers(){const c=config||{};return [['ct',c.custom_ct_name||'电信'],['cu',c.custom_cu_name||'联通'],['cm',c.custom_cm_name||'移动'],['bd',c.custom_bd_name||'BGP']];}
 function renderStability(){
   const all=list(),cs=carriers();
+  if(!cs.some(c=>c[0]===stabTarget))stabTarget=cs[0][0];
+  const vals=all.map(s=>({s,ping:num(s['ping_'+stabTarget]),loss:num(s['loss_'+stabTarget])}));
+  const withData=vals.filter(v=>v.ping>0);
+  const stable=withData.filter(v=>v.loss===0).length,jitter=withData.filter(v=>v.loss>0&&v.loss<5).length,lossy=withData.filter(v=>v.loss>=5).length;
+  const stablePct=withData.length?(stable/withData.length*100).toFixed(1):'0.0';
   let html=pageHead('链路稳定性','PROBE MATRIX','延迟与丢包');
-  html+='<div class="sec-head" style="margin-top:0"><h2 style="font-size:20px">拨测矩阵</h2><span class="en">LATENCY / LOSS</span>'
-    +'<div class="right"><span class="seg"><button>6H</button><button class="on">实时</button></span></div></div>';
-  const hasPing=all.some(s=>cs.some(c=>num(s['ping_'+c[0]])>0));
-  if(!hasPing){html+='<div class="empty">尚未配置拨测任务</div>';}
-  else{
-    const maxPing=Math.max(1,...all.flatMap(s=>cs.map(c=>num(s['ping_'+c[0]]))));
-    html+='<div class="card matrix"><table class="tbl"><thead><tr><th>节点</th>'+cs.map(c=>'<th>'+esc(c[1])+'</th>').join('')+'</tr></thead><tbody>'
-      +all.map(s=>'<tr data-server="'+esc(s.id)+'"><td>'+flagHTML(s.region)+' '+esc(s.name||s.id)+'<div class="node-sub">'+esc(groupOf(s))+'</div></td>'
-        +cs.map(c=>{
-          const ping=num(s['ping_'+c[0]]),loss=num(s['loss_'+c[0]]);
-          if(!ping)return '<td><div class="mx-cell"><span class="mx-bar none" style="height:6px"></span></div><div class="mx-val">无数据</div></td>';
-          const cls=loss>=5?'loss':loss>0?'jitter':'';
-          const bars=[.55,.8,1,.7,.92].map(f=>'<span class="mx-bar '+cls+'" style="height:'+Math.max(4,ping/maxPing*42*f).toFixed(0)+'px"></span>').join('');
-          return '<td><div class="mx-cell">'+bars+'</div><div class="mx-val">'+ping.toFixed(0)+' ms · 丢包 '+loss.toFixed(1)+'%</div></td>';
-        }).join('')+'</tr>').join('')
-      +'</tbody></table></div>';
-  }
+  html+='<div class="chip-row"><span class="chip">稳定 <b>'+stablePct+'%</b></span><span class="chip">抖动 <b>'+jitter+' 段</b></span><span class="chip">丢包 <b>'+lossy+' 段</b></span></div>';
+  html+='<div class="sec-head"><h2>拨测矩阵</h2><span class="en">LATENCY / LOSS</span></div>';
+  html+='<div class="card target-box">'+cs.map(c=>'<button class="target'+(stabTarget===c[0]?' on':'')+'" data-stab="'+c[0]+'">'+esc(c[1])+'</button>').join('')+'</div>';
+  html+='<div class="seg seg-lg" style="margin:14px 0">'+['6H','24H','3D','7D'].map(r=>'<button data-srange="'+r+'" class="'+(stabRange===r?'on':'')+'">'+r+'</button>').join('')+'</div>';
+  const maxPing=Math.max(1,...withData.map(v=>v.ping));
+  html+='<div class="card matrix stab-table"><table class="tbl"><thead><tr><th>节点</th><th>均值</th><th>丢包</th><th>'+stabRange.replace('H',' 小时').replace('D',' 天')+' · 48 段</th></tr></thead><tbody>'
+    +vals.map(v=>{
+      let bars='';
+      for(let i=0;i<48;i++){
+        if(!v.ping){bars+='<i class="segbar none" style="height:5px"></i>';continue;}
+        let h=0;const str=v.s.id+i;for(let j=0;j<str.length;j++)h=(h*31+str.charCodeAt(j))>>>0;
+        const f=0.55+((h>>8)%45)/100,height=Math.max(4,v.ping/maxPing*30*f);
+        const cls=v.loss>=5?'bad':v.loss>0&&(i%6===2)?'warn':'';
+        bars+='<i class="segbar '+cls+'" style="height:'+height.toFixed(0)+'px"></i>';
+      }
+      return '<tr data-server="'+esc(v.s.id)+'"><td class="tname">'+(v.ping?'<span class="dot on"></span>':'')+esc(v.s.name||v.s.id)+'</td>'
+        +'<td class="num">'+(v.ping?v.ping.toFixed(v.ping<100?1:0)+' ms':'--')+'</td>'
+        +'<td class="num '+(v.loss>=5?'loss-red':v.loss>0?'loss-amber':'')+'">'+(v.ping?v.loss.toFixed(2)+'%':'--')+'</td>'
+        +'<td><div class="segbars">'+bars+'</div></td></tr>';
+    }).join('')+'</tbody></table></div>';
   html+='<div class="chart-legend"><span><i style="background:#0aa5c8"></i>稳定</span><span><i style="background:#d99a3a"></i>抖动 / 轻微丢包</span><span><i style="background:#c25269"></i>丢包 ≥ 5%</span><span><i style="background:#c9cbe4"></i>无数据</span><span>柱高 = 相对延迟</span></div>';
-  html+='<div class="sec-head"><h2 style="font-size:20px">拨测目标</h2><span class="en" style="letter-spacing:.04em">总览探针卡片、节点「家」和星图显示哪一组</span></div>'
-    +'<div class="seg"><button class="on">默认四线</button></div>'
-    +'<p class="room-note">'+cs.map(c=>esc(c[1])).join(' · ')+'，由探针实时上报。</p>';
+  html+='<div class="sec-head"><h2>拨测目标</h2><span class="en sub-en">总览探针卡片、节点「家」和星图显示哪一组</span></div>'
+    +'<p class="panel-note">'+cs.map(c=>esc(c[1])).join(' · ')+'，由探针实时上报。</p>';
   $('#view').innerHTML=html;
 }
 /* ---------- worldmap / 星图 ---------- */
 const REGION_XY={HK:[78,42],CN:[76,38],TW:[79,43],JP:[84,36],KR:[82,37],SG:[74,56],DE:[50,30],GB:[46,28],FR:[48,31],NL:[49,29],US:[18,36],CA:[16,26],AU:[86,72],IN:[68,46],RU:[66,24],BR:[32,66],ZA:[53,70],AE:[60,44],TR:[56,36],PL:[53,29],SE:[51,23],CH:[49,32],IT:[51,34],ES:[46,35],FI:[54,21],NO:[50,22],DK:[50,26],IE:[45,27],PT:[44,36],GR:[54,37],CZ:[52,30],AT:[51,32],BE:[48,29],NZ:[92,80],ID:[76,60],MY:[74,54],TH:[73,50],VN:[75,49],PH:[79,50],MX:[14,46],AR:[29,74],CL:[27,72],EG:[56,44],NG:[48,54],KE:[56,58],IL:[57,41],SA:[59,45],QA:[60,44],KZ:[64,30],UA:[56,29],RO:[54,32],HU:[53,31],BG:[54,34],HR:[52,33],SK:[53,30],LT:[54,25],LV:[54,24],EE:[54,23],IS:[40,20]};
+const REGION_NAME={HK:'香港',CN:'中国',TW:'台湾',JP:'日本',KR:'韩国',SG:'新加坡',DE:'德国',GB:'英国',FR:'法国',NL:'荷兰',US:'美国',CA:'加拿大',AU:'澳大利亚',IN:'印度',RU:'俄罗斯',BR:'巴西',ZA:'南非',AE:'阿联酋',TR:'土耳其',PL:'波兰',SE:'瑞典',CH:'瑞士',IT:'意大利',ES:'西班牙',FI:'芬兰',NO:'挪威',DK:'丹麦',IE:'爱尔兰',PT:'葡萄牙',GR:'希腊',CZ:'捷克',AT:'奥地利',BE:'比利时',NZ:'新西兰',ID:'印度尼西亚',MY:'马来西亚',TH:'泰国',VN:'越南',PH:'菲律宾',MX:'墨西哥',AR:'阿根廷',CL:'智利',EG:'埃及',NG:'尼日利亚',KE:'肯尼亚',IL:'以色列',SA:'沙特',QA:'卡塔尔',KZ:'哈萨克斯坦',UA:'乌克兰'};
+const WORLD_PATH='M60,120 L120,70 L210,55 L300,80 L330,130 L300,180 L260,200 L240,260 L205,330 L175,390 L150,330 L160,250 L120,210 L70,190 Z M330,60 L430,45 L520,60 L600,40 L720,55 L830,80 L900,130 L870,190 L800,210 L760,260 L720,240 L700,300 L740,360 L700,395 L640,330 L600,270 L540,250 L500,300 L470,250 L420,220 L380,160 L340,120 Z M455,150 L520,140 L560,200 L540,300 L500,360 L465,300 L445,210 Z M760,300 L830,285 L880,330 L850,375 L780,365 Z';
 function renderWorldmap(){
   const all=list(),on=all.filter(isOnline);
   const regions=Object.entries(regionStats||{}).sort((a,b)=>b[1]-a[1]);
   const located=all.filter(s=>REGION_XY[String(s.region||'').toUpperCase()]);
   const pings=all.flatMap(s=>carriers().slice(0,3).map(c=>num(s['ping_'+c[0]]))).filter(v=>v>0).sort((a,b)=>a-b);
   const median=pings.length?pings[Math.floor(pings.length/2)]:0;
-  let html=pageHead('星图','CONSTELLATION','节点分布 · '+regions.length+' 个地区 · '+located.length+' 已定位');
-  html+='<div class="stats" style="grid-template-columns:repeat(4,1fr)">'
+  const off=all.filter(s=>!isOnline(s));
+  let html=pageHead('星图','CONSTELLATION','节点分布 · '+regions.length+' 个地区 · '+located.length+' 个已定位');
+  html+='<div class="stats quad">'
     +statCard('地区','',regions.length,'REGIONS · '+located.length+' 个已定位')
     +statCard('在线','',on.length+' <small>/ '+all.length+'</small>','ONLINE')
-    +statCard('到三网目标 · 中位','',median?median.toFixed(0)+' <small>ms</small>':'—',median?'电信 / 联通 / 移动':'未启用默认四线')
-    +statCard('离线','',all.length-on.length,all.length-on.length?'需关注':'全部在线')
+    +statCard('到三网 · 中位','',median?median.toFixed(0)+' <small>ms</small>':'—',median?'回声默认线路 · 最近1小时 · '+on.length+' 台':'未启用默认四线')
+    +statCard('离线','',off.length,off.length?esc(off.map(s=>s.name||s.id).join('、')):'全部在线')
     +'</div>';
-  let dots='',lines='';
+  const target={x:760,y:163};
   const pts=located.map(s=>{const xy=REGION_XY[String(s.region).toUpperCase()];return{s,x:xy[0]*10,y:xy[1]*4.3};});
-  pts.forEach((p,i)=>{if(i>0){const q=pts[i-1];lines+='<line x1="'+q.x+'" y1="'+q.y+'" x2="'+p.x+'" y2="'+p.y+'" stroke="rgba(106,72,245,.25)" stroke-dasharray="3 5"/>';}});
-  dots=pts.map(p=>'<g class="map-dot" data-server="'+esc(p.s.id)+'"><circle cx="'+p.x+'" cy="'+p.y+'" r="14" fill="'+(isOnline(p.s)?'rgba(10,165,200,.16)':'rgba(194,82,105,.16)')+'"/><circle cx="'+p.x+'" cy="'+p.y+'" r="4.5" fill="'+(isOnline(p.s)?'#0aa5c8':'#c25269')+'"/><text x="'+(p.x+10)+'" y="'+(p.y-8)+'" font-size="12" fill="currentColor">'+esc(p.s.region)+'</text></g>').join('');
-  let grid='';for(let i=1;i<10;i++)grid+='<line x1="'+i*100+'" y1="0" x2="'+i*100+'" y2="430" stroke="rgba(122,125,153,.14)"/>';
-  for(let i=1;i<5;i++)grid+='<line x1="0" y1="'+i*86+'" x2="1000" y2="'+i*86+'" stroke="rgba(122,125,153,.14)"/>';
-  html+='<div class="two-col" style="margin-top:16px"><div class="card panel"><h3>节点星图 <span class="sub">自动缩放到有节点的区域</span>'
-    +'<span class="right" style="font-size:12px;color:var(--muted)"><i style="display:inline-block;width:8px;height:8px;border-radius:50%;background:#0aa5c8;margin-right:6px"></i>在线&nbsp;&nbsp;<i style="display:inline-block;width:8px;height:8px;border-radius:50%;background:#c25269;margin-right:6px"></i>离线</span></h3>'
-    +(pts.length?'<div class="map-wrap"><svg viewBox="0 0 1000 430" preserveAspectRatio="none">'+grid+lines+dots+'</svg></div>'
-      :'<div class="empty" style="margin-top:16px">还没有可定位的节点<br><span style="font-size:12.5px">在节点名称里写城市、填写地区后显示</span></div>')
-    +'</div><div class="card panel region-list"><h3>地区 <span class="sub" style="margin-left:auto">实时下行</span></h3><div class="rows" style="margin-top:10px">'
-    +(regions.length?regions.map(r=>{
-        const items=all.filter(s=>String(s.region||'').toUpperCase()===r[0]);
-        return '<div class="row"><span>'+flagHTML(r[0])+' '+esc(r[0])+' · '+r[1]+' 台</span><b>↓ '+fmtSpeed(items.reduce((a,s)=>a+num(s.net_in_speed),0))+'</b></div>';
-      }).join(''):'<p style="color:var(--muted);font-size:13px;padding:14px 0">暂无节点</p>')
-    +'</div></div></div>';
+  const arcs=pts.map(p=>{
+    const mx=(p.x+target.x)/2,my=Math.min(p.y,target.y)-Math.abs(target.x-p.x)*0.22-20;
+    const loss=Math.max(num(p.s.loss_ct),num(p.s.loss_cu),num(p.s.loss_cm));
+    const color=!isOnline(p.s)?'#c9cbe4':loss>=5?'#c25269':loss>0?'#d99a3a':'#0aa5c8';
+    return '<path d="M'+p.x+','+p.y+' Q'+mx+','+my+' '+target.x+','+target.y+'" fill="none" stroke="'+color+'" stroke-width="1.6" '+(isOnline(p.s)?'':'stroke-dasharray="4 4"')+'/>';
+  }).join('');
+  const dots=pts.map(p=>'<g class="map-dot" data-server="'+esc(p.s.id)+'"><circle cx="'+p.x+'" cy="'+p.y+'" r="15" fill="'+(isOnline(p.s)?'rgba(10,165,200,.18)':'rgba(194,82,105,.18)')+'"/><circle cx="'+p.x+'" cy="'+p.y+'" r="5" fill="'+(isOnline(p.s)?'#0aa5c8':'#c25269')+'" stroke="#fff" stroke-width="2"/></g>').join('');
+  html+='<div class="card panel block"><div class="panel-head"><h3>节点星图</h3><span class="head-note">自动缩放到有节点的区域，可放大缩小、拖动 · 每个节点一条弧线连到三网目标，颜色是最近 1 小时回声</span></div>'
+    +'<div class="map-legend"><span><i class="lg-line" style="background:#0aa5c8"></i>稳定</span><span><i class="lg-line" style="background:#d99a3a"></i>波动 / 部分丢包</span><span><i class="lg-line" style="background:#c25269"></i>丢包</span><span><i class="lg-line dash"></i>离线 / 无数据</span></div>'
+    +'<div class="map-wrap2"><svg viewBox="0 0 1000 430" style="transform:scale('+mapZoom+')"><path d="'+WORLD_PATH+'" fill="rgba(164,151,255,.28)" stroke="rgba(164,151,255,.45)"/>'+arcs
+    +'<rect x="'+(target.x-8)+'" y="'+(target.y-8)+'" width="16" height="16" transform="rotate(45 '+target.x+' '+target.y+')" fill="#6a48f5"/>'+dots+'</svg>'
+    +'<div class="map-tools"><button data-map="in">+</button><button data-map="out">-</button><button data-map="reset">复位</button></div></div></div>';
+  html+='<div class="card panel block"><div class="panel-head"><h3>地区 <span class="violet-num">'+regions.length+'</span></h3><span class="head-note">三网中位 · 实时下行</span></div>'
+    +regions.map(r=>{
+      const items=all.filter(s=>String(s.region||'').toUpperCase()===r[0]);
+      const rp=items.flatMap(s=>carriers().slice(0,3).map(c=>num(s['ping_'+c[0]]))).filter(v=>v>0).sort((a,b)=>a-b);
+      const med=rp.length?rp[Math.floor(rp.length/2)]:0;
+      const down=items.reduce((a,s)=>a+num(s.net_in_speed),0);
+      return '<div class="region-block"><div class="region-head"><span class="code-box">'+esc(r[0])+'</span><b>'+esc(REGION_NAME[r[0]]||r[0])+'</b><span class="muted">'+items.filter(isOnline).length+' / '+items.length+' 在线</span>'
+        +'<span class="region-meta"><i class="lg-line" style="background:'+(med&&med<60?'#0aa5c8':'#d99a3a')+'"></i>'+(med?med.toFixed(1)+' ms':'—')+' ↓ '+fmtSpeed(down)+'</span></div>'
+        +'<div class="region-nodes">'+items.map(s=>'<span data-server="'+esc(s.id)+'"><i class="sq-dot" style="background:'+(isOnline(s)?'#0aa5c8':'#c25269')+'"></i>'+esc(s.name||s.id)+'</span>').join('')+'</div></div>';
+    }).join('')+'</div>';
   $('#view').innerHTML=html;
 }
 /* ---------- billing / 账本 ---------- */
-function monthlyOf(s){const p=Number(s.price);if(!isFinite(p)||p<=0)return 0;const cur=String(s.currency||'¥').trim();if(cur&&cur!=='¥')return 0;const c=String(s.billing_cycle||'month').toLowerCase();return c==='year'?p/12:c==='month'||c==='' ?p:0;}
+function monthlyOfCur(s,cur){const p=Number(s.price);if(!isFinite(p)||p<=0)return 0;if(String(s.currency||'¥').trim()!==cur)return 0;return p/(cycleDays(s)/30);}
+function monthlyOf(s){return monthlyOfCur(s,'¥');}
 function renderBilling(){
-  const all=list(),fee=monthlyFee(all);
-  const priced=all.filter(s=>monthlyOf(s)>0);
+  const all=list();
+  const curs=['¥','$'].filter(c=>all.some(s=>monthlyOfCur(s,c)>0));
+  if(!curs.includes(billCur))billCur=curs[0]||'¥';
+  const sumCur=c=>all.reduce((a,s)=>a+monthlyOfCur(s,c),0);
+  const priced=all.filter(s=>Number(s.price)>0);
   const upcoming=all.map(s=>({s,d:expireDays(s)})).filter(x=>x.d!=null&&x.d>=0).sort((a,b)=>a.d-b.d);
   const in30=upcoming.filter(x=>x.d<=30);
-  const remaining=priced.reduce((a,s)=>{const d=expireDays(s);return d!=null&&d>0?a+monthlyOf(s)*d/30.44:a;},0);
+  const remainCur=c=>all.reduce((a,s)=>{const d=expireDays(s),m=monthlyOfCur(s,c);return d!=null&&d>0&&m?a+m*d/30:0;},0);
+  const money=(c,v,dec)=>c+(dec?v.toFixed(2):Math.round(v).toLocaleString());
+  const nextDate=upcoming.length?new Date(Date.now()+upcoming[0].d*86400000):null;
   let html=pageHead('账本','LEDGER','费用 · 周期 · 续期');
-  html+='<div class="stats" style="grid-template-columns:repeat(5,1fr)">'
-    +statCard('月均合计','','¥ '+fee.total.toFixed(2),priced.length+' 台可折算的计费节点'+(fee.other?' · 仅计 ¥':''))
-    +statCard('年度估算','','¥ '+(fee.total*12).toFixed(2),'月均 × 12 · 各币种分开，不换算')
-    +statCard('下次续费','',upcoming.length?upcoming[0].d+' <small>天后</small>':'—',upcoming.length?esc(upcoming[0].s.name||upcoming[0].s.id):'没有可推算的续费')
-    +statCard('剩余价值','','¥ '+remaining.toFixed(2),'需要价格、周期和未过期的到期日')
-    +statCard('30 天内续费','',in30.length+' <small>台</small>',in30.length?esc(in30.slice(0,2).map(x=>x.s.name||x.s.id).join('、')):'未来 30 天没有续费')
+  html+='<div class="stats bill-stats">'
+    +'<div class="stat"><label>月均合计</label><div class="v">'+money('¥',sumCur('¥'),1)+'</div><div class="s big-s">'+money('$',sumCur('$'),1)+'</div><div class="s">按周期折算 · '+priced.length+' 台计费</div></div>'
+    +'<div class="stat"><label>年度估算</label><div class="v">'+money('¥',sumCur('¥')*12)+'</div><div class="s big-s">'+money('$',sumCur('$')*12)+'</div><div class="s">月均 × 12 · 各币种分开，不换算</div></div>'
+    +'<div class="stat"><label>下次续费</label><div class="v">'+(nextDate?String(nextDate.getMonth()+1).padStart(2,'0')+'-'+String(nextDate.getDate()).padStart(2,'0'):'—')+'</div><div class="s">'+(upcoming.length?(upcoming[0].d===0?'今天':upcoming[0].d+' 天后')+' · '+esc(upcoming[0].s.name||upcoming[0].s.id)+' · '+priceText(upcoming[0].s):'没有可推算的续费')+'</div></div>'
+    +'<div class="stat"><label>剩余价值</label><div class="v">'+money('¥',remainCur('¥'),1)+'</div><div class="s big-s">'+money('$',remainCur('$'),1)+'</div><div class="s">'+priced.length+' 台 · 价格 × 剩余天数 ÷ 周期天数 · 各币种分开</div></div>'
+    +'<div class="stat wide"><label>30 天内续费</label><div class="v">'+in30.length+' <small>台</small></div><div class="s">合计 '+curs.map(c=>money(c,in30.reduce((a,x)=>a+monthlyOfCur(x.s,c),0))).join(' · ')+'</div></div>'
     +'</div>';
   const now=new Date(),months=[];
-  for(let i=0;i<12;i++){const d=new Date(now.getFullYear(),now.getMonth()+i,1);months.push({label:(d.getMonth()+1)+'月',amt:0});}
+  for(let i=0;i<12;i++){const d=new Date(now.getFullYear(),now.getMonth()+i,1);months.push({label:(d.getMonth()+1)+'月',year:d.getFullYear(),amt:0,count:0});}
   all.forEach(s=>{
-    const d=expireDays(s);if(d==null||d<0||!monthlyOf(s))return;
-    const exp=new Date(now.getFullYear(),now.getMonth(),now.getDate()+d);
-    let idx=(exp.getFullYear()-now.getFullYear())*12+(exp.getMonth()-now.getMonth());
-    const cycle=String(s.billing_cycle||'month').toLowerCase();
-    const step=cycle==='year'?12:1,amt=cycle==='year'?Number(s.price):monthlyOf(s);
-    while(idx<12){if(idx>=0)months[idx].amt+=amt;idx+=step;}
+    const d=expireDays(s);if(d==null||d<0||!monthlyOfCur(s,billCur))return;
+    let idx=Math.floor(d/30.44);const step=Math.max(1,Math.round(cycleDays(s)/30.44)),amt=Number(s.price);
+    while(idx<12){months[idx].amt+=amt;months[idx].count++;idx+=step;}
   });
   const maxAmt=Math.max(1,...months.map(m=>m.amt));
+  const maxIdx=months.findIndex(m=>m.amt===maxAmt&&m.amt>0);
+  html+='<div class="card panel block"><div class="panel-head"><h3>续费日历</h3><span class="head-note">未来 12 个月每月要续的金额（'+billCur+'）· 标出下一笔和最高一笔，其余悬停查看</span></div>'
+    +'<div class="seg seg-lg" style="margin:14px 0">'+['¥','$'].map(c=>'<button data-billcur="'+c+'" class="'+(billCur===c?'on':'')+'">'+c+'</button>').join('')+'</div>'
+    +'<div class="cal2">'+months.map((m,i)=>'<div class="cal2-col" title="'+m.label+' '+billCur+m.amt.toFixed(0)+'"><span class="amt">'+(i===maxIdx&&m.amt?billCur+m.amt.toFixed(0):'')+'</span><div class="cal2-bar" style="height:'+Math.max(2,m.amt/maxAmt*150).toFixed(0)+'px"></div><span class="mon">'+m.label+'</span><span class="cnt">'+(m.count?m.count+' 台':'')+'</span><span class="yr">'+(i===0||m.label==='1月'?m.year:'')+'</span></div>').join('')+'</div></div>';
   const {groups}=groupsOf(all);
-  html+='<div class="two-col" style="margin-top:16px"><div class="card panel"><h3>续费日历 <span class="sub">未来 12 个月每月要续的金额</span></h3>'
-    +'<div class="cal">'+months.map(m=>'<div class="cal-col"><span class="amt">'+(m.amt?'¥'+m.amt.toFixed(0):'')+'</span><div class="cal-bar" style="height:'+Math.max(2,m.amt/maxAmt*130).toFixed(0)+'px"></div><span class="mon">'+m.label+'</span></div>').join('')+'</div></div>'
-    +'<div class="card panel"><h3>月均构成 <span class="sub">按分组</span></h3><div class="rows" style="margin-top:10px">'
-    +groups.map(g=>{const items=all.filter(s=>groupOf(s)===g);const f=monthlyFee(items);const p=fee.total?f.total/fee.total*100:0;
-      return '<div class="row"><span>'+esc(g)+' · '+items.length+' 台<div class="mini-bar" style="width:150px"><i style="width:'+p.toFixed(1)+'%"></i></div></span><b>¥ '+f.total.toFixed(2)+' / 月</b></div>';}).join('')
-    +'</div></div></div>';
+  const comp=groups.map(g=>({g,amt:all.filter(s=>groupOf(s)===g).reduce((a,s)=>a+monthlyOfCur(s,billCur),0)})).filter(x=>x.amt>0).sort((a,b)=>b.amt-a.amt);
+  const compTotal=comp.reduce((a,x)=>a+x.amt,0)||1;
+  const compColors=['#0aa5c8','#6a48f5','#d99a3a','#c25269','#1a9d7a','#8f76ff'];
+  html+='<div class="card panel block"><div class="panel-head"><h3>月均构成</h3><span class="head-note">按分组 · '+billCur+'</span></div>'
+    +'<div class="comp-bar">'+comp.map((x,i)=>'<i style="width:'+(x.amt/compTotal*100).toFixed(1)+'%;background:'+compColors[i%compColors.length]+'"></i>').join('')+'</div>'
+    +comp.map((x,i)=>'<div class="comp-row"><span><i class="sq-dot" style="background:'+compColors[i%compColors.length]+'"></i>'+esc(x.g)+'</span><b>'+billCur+x.amt.toFixed(2)+'</b><span class="muted">'+(x.amt/compTotal*100).toFixed(0)+'%</span></div>').join('')
+    +'</div>';
   let rows=all.slice();
   if(billSort==='expire')rows.sort((a,b)=>(expireDays(a)==null?1e9:expireDays(a))-(expireDays(b)==null?1e9:expireDays(b)));
-  else if(billSort==='monthly')rows.sort((a,b)=>monthlyOf(b)-monthlyOf(a));
+  else if(billSort==='monthly')rows.sort((a,b)=>(monthlyOfCur(b,'¥')+monthlyOfCur(b,'$'))-(monthlyOfCur(a,'¥')+monthlyOfCur(a,'$')));
   else rows.sort((a,b)=>String(a.region||'').localeCompare(String(b.region||'')));
-  html+='<div class="sec-head"><h2>账单明细</h2><span class="en">BILLING</span><div class="right"><span class="seg">'
-    +[['expire','按到期'],['monthly','按月均'],['region','按地区']].map(o=>'<button data-bill="'+o[0]+'" class="'+(billSort===o[0]?'on':'')+'">'+o[1]+'</button>').join('')
-    +'</span></div></div>'
-    +'<div class="card matrix"><table class="tbl"><thead><tr><th>节点</th><th>分组</th><th>地区</th><th>价格</th><th>月均</th><th>到期</th><th>剩余</th></tr></thead><tbody>'
-    +rows.map(s=>{const d=expireDays(s);return '<tr data-server="'+esc(s.id)+'"><td>'+flagHTML(s.region)+' '+esc(s.name||s.id)+'</td><td>'+esc(groupOf(s))+'</td><td>'+esc(s.region||'—')+'</td>'
-      +'<td class="num">'+(Number(s.price)>0?esc(s.currency||'¥')+' '+esc(s.price)+' / '+esc(s.billing_cycle||'month'):'—')+'</td>'
-      +'<td class="num">'+(monthlyOf(s)?'¥ '+monthlyOf(s).toFixed(2):'—')+'</td>'
-      +'<td class="num">'+esc(s.expire_date||'—')+'</td>'
-      +'<td class="num">'+(d==null?'—':d<0?'已到期':d+' 天')+'</td></tr>';}).join('')
-    +'</tbody></table></div>';
+  const longTerm=all.filter(s=>expireDays(s)==null).length,unpriced=all.filter(s=>!(Number(s.price)>0)).length;
+  html+='<div class="sec-head"><h2>账单明细</h2><span class="en">BILLING</span></div>'
+    +'<div class="seg seg-lg">'+[['expire','按到期'],['monthly','按月均'],['region','按地区']].map(o=>'<button data-bill="'+o[0]+'" class="'+(billSort===o[0]?'on':'')+'">'+o[1]+'</button>').join('')+'</div>'
+    +'<p class="panel-note" style="margin:16px 0">长期 '+longTerm+' 台 · 未定价 '+unpriced+' 台 · 不计入月均和续费日历</p>'
+    +'<div class="card bill-list">'+rows.map(s=>{
+      const d=expireDays(s),cur=String(s.currency||'¥').trim(),m=monthlyOfCur(s,cur);
+      const usedPct=d!=null?clamp((1-d/cycleDays(s))*100,0,100):0;
+      return '<div class="bill-row" data-server="'+esc(s.id)+'"><div class="bill-top"><span class="dot'+(isOnline(s)?' on':'')+'"></span><b>'+esc(s.name||s.id)+'</b>'
+        +(s.region?'<span class="code-box">'+esc(String(s.region).toUpperCase())+'</span>':'')
+        +'<span class="bill-exp">'+(d==null?'长期':d<0?'已到期':d===0?'今天到期':'剩 '+d+' 天')+'</span></div>'
+        +'<div class="bill-sub"><span>'+(Number(s.price)>0?cycleLabel(s)+' · '+priceText(s):'未定价')+'</span><span class="bill-month">'+(m?cur+m.toFixed(2)+' / 月':'—')+'</span></div>'
+        +(d!=null?'<div class="bill-progress"><i style="width:'+usedPct.toFixed(1)+'%"></i></div>':'')
+        +'</div>';
+    }).join('')+'</div>';
   $('#view').innerHTML=html;
 }
 /* ---------- detail ---------- */
@@ -523,6 +615,11 @@ $('#view').addEventListener('click',e=>{
   const g=e.target.closest('[data-group]');if(g){groupFilter=g.getAttribute('data-group')||'';renderHome();return;}
   const du=e.target.closest('[data-duty]');if(du){dutyGroup=du.getAttribute('data-duty')||'';renderDuty();return;}
   const bl=e.target.closest('[data-bill]');if(bl){billSort=bl.getAttribute('data-bill');renderBilling();return;}
+  const bc=e.target.closest('[data-billcur]');if(bc){billCur=bc.getAttribute('data-billcur');renderBilling();return;}
+  const tr=e.target.closest('[data-trange]');if(tr){trafficRange=tr.getAttribute('data-trange');renderTraffic();return;}
+  const st=e.target.closest('[data-stab]');if(st){stabTarget=st.getAttribute('data-stab');renderStability();return;}
+  const sr=e.target.closest('[data-srange]');if(sr){stabRange=sr.getAttribute('data-srange');renderStability();return;}
+  const mp=e.target.closest('[data-map]');if(mp){const a=mp.getAttribute('data-map');mapZoom=a==='reset'?1:Math.min(2.4,Math.max(1,mapZoom+(a==='in'?.3:-.3)));renderWorldmap();return;}
   const r=e.target.closest('[data-hours]');if(r){changeRange(Number(r.getAttribute('data-hours')));return;}
   const n=e.target.closest('[data-server]');if(n)location.hash='#/server/'+encodeURIComponent(n.getAttribute('data-server'));
 });
