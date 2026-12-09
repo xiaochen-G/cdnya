@@ -56,3 +56,12 @@ td .muted { color: #999; }
   .msg-item { flex-wrap: wrap; }
   .msg-item .meta { width: 100%; }
 }
+
+/* 格子背景（Dario 2026-12-09） */
+body {
+  background-color: #F6F6F4;
+  background-image:
+    linear-gradient(rgba(0,0,0,.055) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(0,0,0,.055) 1px, transparent 1px);
+  background-size: 26px 26px;
+}
