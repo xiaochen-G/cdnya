@@ -588,3 +588,64 @@ main{min-width:0}
   .region-meta{white-space:normal}
   .tbl th{white-space:normal}
 }
+
+/* v5.1 font alignment measured from NanoMuse source CSS (obsr.net theme repo):
+   body 14px/1.5 Sora-first; brand 15px/500 small 7px; nav 12px mobile;
+   sec h2 22px, en 11px; tbl td 11px th 10px nm 12px; node name 15px;
+   resource num 28px; hero stats 28px mobile, net 14px; map/ledger h2 15px/600 */
+body{font-family:var(--fd);font-size:14px;line-height:1.5}
+.brand-text strong{font-size:15px}
+.brand-text small{font-size:7px}
+.mainnav a{font-size:12px}
+.sec-head h2{font-size:22px}
+.sec-head .en{font-size:11px}
+.page-head h1{font-size:38px;font-weight:400}
+.page-head .sub{font-size:13px}
+.stat label{font-size:12px}
+.stat .v{font-size:28px}
+.stat .v small{font-size:12px}
+.stat .s{font-size:11px}
+.stat .speeds{font-size:14px}
+.hero-text .n{font-size:29px}
+.hero-text p{font-size:12px}
+.node-name,.node-name2{font-size:15px}
+.node-spec,.node-sub{font-size:11px}
+.meter label,.meter label b{font-size:11px}
+.health-num{font-size:28px}
+table.tbl{font-size:11px}
+.tbl th{font-size:10px}
+.tbl .num{font-size:11px}
+.rows .row,.rank-row{font-size:12px}
+.panel h3,.panel-head h3{font-size:15px;font-weight:600}
+.room-card .t{font-size:15px}
+.room-card .s{font-size:12px}
+.scene-head h3{font-size:15px}
+.ov-row{font-size:13px}
+.ov-row b{font-size:15px}
+.roster2{font-size:13px}
+.event{font-size:12px}
+.ach2{font-size:12px}
+.ach2 b{font-size:13px}
+.rank-head{font-size:15px}
+.rank-top{font-size:13px}
+.comp-row{font-size:13px}
+.bill-top{font-size:14px}
+.bill-sub,.bill-exp{font-size:12px}
+.region-head{font-size:13px}
+.region-head b{font-size:15px}
+.region-nodes{font-size:12px}
+.map-legend{font-size:12px}
+.announce{font-size:13px}
+.watch-item{font-size:13px}
+input[type="search"],select,.home-controls input[type="search"],.traffic-tools input[type="search"]{font-size:12px}
+.pill{font-size:12px}
+.chip,.target{font-size:13px}
+.detail-head h1{font-size:32px}
+@media(max-width:760px){
+ .brand-text strong{font-size:14px}
+ .mainnav a{font-size:11px}
+ .page-head h1{font-size:38px}
+ .sec-head h2{font-size:22px}
+ .stat .v{font-size:28px}
+ .hero-text .n{font-size:24px}
+}
