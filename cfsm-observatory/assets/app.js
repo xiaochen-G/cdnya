@@ -87,7 +87,7 @@ $('#wsState').addEventListener('click',()=>{wsPaused=false;wsRetry=0;refresh();}
 function refresh(){if(route.name==='detail'&&route.id)loadDetail(route.id,true);else loadData(true);}
 
 /* ---------- derived ---------- */
-function watchList(all){return all.filter(s=>{if(!isOnline(s))return true;if(num(s.cpu)>=90)return true;if(pct(s.ram_used,s.ram_total)>=90||pct(s.disk_used,s.disk_total)>=90)return true;const d=expireDays(s);return d!=null&&d<=7;});}
+function watchList(all){return all.filter(s=>{if(!isOnline(s))return true;if(num(s.cpu)>=90)return true;if(pct(s.ram_used,s.ram_total)>=90||pct(s.disk_used,s.disk_total)>=90)return true;const d=expireDays(s);return d!=null&&d<=14;});}
 function monthlyFee(all){let total=0,other=false;for(const s of all){const p=Number(s.price);if(!isFinite(p)||p<=0)continue;const cur=String(s.currency||'¥').trim();if(cur&&cur!=='¥'){other=true;continue;}const cycle=String(s.billing_cycle||'month').toLowerCase();if(cycle==='year')total+=p/12;else if(cycle==='month'||cycle==='')total+=p;}return{total,other};}
 function bar(p){const v=clamp(p,0,100);return '<div class="bar"><i class="'+(v>=90?'bad':v>=75?'warn':'')+'" style="width:'+v.toFixed(1)+'%"></i></div>';}
 function meter(label,p,sub){return '<div class="meter"><label><span>'+label+'</span><b>'+p.toFixed(1)+'%</b></label>'+bar(p)+(sub?'<div class="sub">'+esc(sub)+'</div>':'')+'</div>';}
@@ -148,20 +148,31 @@ function renderHome(){
     name:(a,b)=>String(a.name||'').localeCompare(String(b.name||''))};
   if(sorters[sortBy])shown=shown.slice().sort(sorters[sortBy]);
   const brand=esc((config&&config.site_title)||'静默观测站');
-  let html='<section class="hero"><div class="hero-left"><div class="stats hero-stats">'
-    +statCard('在线节点','ONLINE',on.length+' <small>/ '+all.length+'</small>',(all.length-on.length)+' 台离线')
-    +statCard('需关注','WATCH',watch.length,watch.length?'离线 / 高负载 / 临期':'一切平稳',watch.length?'warn':'')
-    +statCard('实时吞吐','UP / DOWN',fmtSpeed(inSum+outSum),'↓ '+fmtSpeed(inSum)+' · ↑ '+fmtSpeed(outSum))
-    +statCard('累计传输','TRAFFIC',fmtBytes(traffic),'本月 ↓ '+fmtBytes(all.reduce((a,s)=>a+num(s.net_rx_monthly),0))+' · ↑ '+fmtBytes(all.reduce((a,s)=>a+num(s.net_tx_monthly),0)))
-    +'</div>'
-    +'<div class="watch-strip"><span class="t">待关注</span><span class="names">'+(watch.length?esc(watch.slice(0,6).map(s=>s.name||s.id).join('、'))+(watch.length>6?' 等 '+watch.length+' 台':''):'全部节点平稳运行')+'</span>'
-    +'<a href="#/duty">查看全部 ↗</a></div></div>'
+  const offN=all.length-on.length;
+  const expN=watch.filter(s=>{const d=expireDays(s);return isOnline(s)&&d!=null&&d<=30;}).length;
+  const dots=all.map(s=>'<i class="'+(isOnline(s)?'':'off')+'"></i>').join('');
+  const tParts=fmtBytes(traffic).split(' ');
+  const watchItems=watch.slice(0,8).map(s=>{
+    let tag;
+    if(!isOnline(s))tag='<span class="wt red">离线</span>';
+    else{const d=expireDays(s);tag=(d!=null&&d<=30)?'<span class="wt">'+d+' 天后到期</span>':'<span class="wt red">高负载</span>';}
+    return '<span class="watch-item">'+esc(s.name||s.id)+tag+'</span>';
+  }).join('');
+  const notice=config&&(config.announcement||config.notice||config.site_notice);
+  let html='<section class="hero"><div class="hero-banner"><div class="girl" aria-hidden="true"></div>'
+    +'<div class="hero-text"><div class="k">◆ 静默观测站</div><div class="n"><b>N</b>'+brand+'</div><p>静默观测，信号常在。</p></div></div>'
     +'<div class="signal-panel"><span class="signal-tag"><i></i>SIGNAL · LISTENING</span>'
     +'<div class="ring-note">CPU / 24H<br>外圈频谱 · 节点刻度<br>内弧 <b>实时 CPU</b></div>'
     +'<div class="ring-legend">在线 <b>'+on.length+'/'+all.length+'</b><br>分组 <b>'+groups.length+'</b> · 地区 <b>'+Object.keys(regionStats||{}).length+'</b></div>'
-    +'<div class="ring-wrap">'+ringSVG(all,on)+'</div>'
-    +'<div class="signal-brand"><div class="k">◆ 静默观测站</div><div class="n"><b>N</b> '+brand+'</div><p>静默观测，信号常在。</p></div>'
-    +'</div></section>';
+    +'<div class="ring-wrap">'+ringSVG(all,on)+'</div></div></section>'
+    +'<div class="stats home-stats">'
+    +'<div class="stat"><label>在线节点 <span class="en">ONLINE</span></label><div class="v">'+on.length+' <small>/ '+all.length+'</small></div><div class="dots">'+dots+'</div></div>'
+    +statCard('需关注','WATCH',watch.length+' <small>台</small>',offN+' 离线 · '+expN+' 到期',watch.length?'warn':'')
+    +'<div class="stat"><label>实时吞吐 <span class="en">UP / DOWN</span></label><div class="speeds"><span class="up">↑</span> '+fmtSpeed(outSum)+'<br><span class="dn">↓</span> '+fmtSpeed(inSum)+'</div></div>'
+    +statCard('累计传输','TRAFFIC',tParts[0]+'<span class="unit">'+(tParts[1]||'')+'</span>','↑ '+fmtBytes(all.reduce((a,s)=>a+num(s.net_tx_monthly),0))+' · ↓ '+fmtBytes(all.reduce((a,s)=>a+num(s.net_rx_monthly),0)))
+    +'</div>'
+    +(watch.length?'<div class="watch-strip"><div class="watch-head"><span class="t">待关注</span><a href="#/duty">查看全部 '+watch.length+' 台 ↗</a></div><div class="watch-items">'+watchItems+'</div></div>':'')
+    +(notice?'<div class="announce"><i></i><span>'+esc(notice)+'</span></div>':'');
   html+='<section><div class="sec-head"><h2>节点阵列</h2><span class="en">Node directory</span><span class="count-chip">'+String(shown.length).padStart(2,'0')+'</span>'
     +'<div class="right"><input type="search" id="q" placeholder="搜索节点 / 地区" value="'+esc(query)+'">'
     +'<select id="statusSel"><option value="">全部状态</option><option value="on"'+(statusFilter==='on'?' selected':'')+'>在线</option><option value="off"'+(statusFilter==='off'?' selected':'')+'>离线</option><option value="watch"'+(statusFilter==='watch'?' selected':'')+'>需要关注</option></select>'
@@ -522,7 +533,7 @@ $('#view').addEventListener('keydown',e=>{
 addEventListener('resize',()=>{if(route.name==='detail'&&detail)drawCharts();if(route.name==='traffic')renderTraffic();});
 /* theme + motion toggles */
 (function(){
-  const modes=['auto','light','dark'],labels={auto:'◐ 自动',light:'○ 浅色',dark:'● 深色'};
+  const modes=['auto','light','dark'],labels={auto:'☀ 浅色',light:'☀ 浅色',dark:'☾ 深色'};
   let mode=localStorage.getItem('obs-theme')||'auto';
   function apply(){
     const dark=mode==='dark'||(mode==='auto'&&matchMedia('(prefers-color-scheme: dark)').matches);
