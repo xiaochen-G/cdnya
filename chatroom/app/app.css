@@ -1137,7 +1137,7 @@ img.room-icon { border-radius: 15px; }
 .user-row .online-tag { color: var(--green); }
 
 /* 聊天区 */
-#main { background: var(--canvas); }
+#main { background: #F6F6F4; }
 .chat-head { min-height: 72px; background: #FFFFFF; border-bottom: 1px solid var(--hairline); padding: 12px 24px; }
 .chat-head .title { font-size: 17px; font-weight: 700; color: #24241F; }
 .chat-head .count, .chat-head .status { color: #9A978C; }
@@ -1147,16 +1147,11 @@ img.room-icon { border-radius: 15px; }
 .auth-btn { background: #FFFFFF; border: 1px solid var(--chip-border); color: var(--green); }
 .auth-btn:hover, .user-chip:hover { background: var(--mint); }
 #msgs {
-  background-color: var(--canvas);
+  background-color: #F6F6F4;
   background-image:
-    radial-gradient(circle at 12% 22%, transparent 26px, rgba(30,122,76,.055) 27px, rgba(30,122,76,.055) 28px, transparent 29px),
-    radial-gradient(circle at 84% 14%, transparent 18px, rgba(176,48,96,.05) 19px, rgba(176,48,96,.05) 20px, transparent 21px),
-    radial-gradient(circle at 68% 78%, transparent 34px, rgba(107,92,165,.05) 35px, rgba(107,92,165,.05) 36px, transparent 37px),
-    radial-gradient(circle at 28% 86%, transparent 15px, rgba(178,106,27,.055) 16px, rgba(178,106,27,.055) 17px, transparent 18px),
-    radial-gradient(rgba(90,85,70,.10) 2.2px, transparent 2.6px),
-    radial-gradient(rgba(90,85,70,.07) 1.6px, transparent 2px);
-  background-size: 760px 620px, 680px 560px, 820px 660px, 640px 540px, 190px 170px, 150px 140px;
-  background-position: 0 0, 120px 40px, 60px 90px, 200px 120px, 30px 60px, 95px 20px;
+    linear-gradient(rgba(0,0,0,.055) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(0,0,0,.055) 1px, transparent 1px);
+  background-size: 26px 26px;
   padding: 24px 34px;
 }
 .time-sep { color: #A09C8E; background: rgba(255,255,255,.55); border-radius: 999px; padding: 4px 13px; margin: 2px 0 16px; }
