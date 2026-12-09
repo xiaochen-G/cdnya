@@ -6,7 +6,7 @@ const $=(s,el)=>(el||document).querySelector(s);
 const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
 const num=v=>{const n=Number(v);return isFinite(n)?n:0;};
-function fmtBytes(v){v=Math.max(0,num(v));if(v<1024)return v.toFixed(0)+' B';const u=['KB','MB','GB','TB','PB'];let i=-1;do{v/=1024;i++;}while(v>=1024&&i<u.length-1);return v.toFixed(v>=100?0:v>=10?1:2)+' '+u[i];}
+function fmtBytes(v){v=Math.max(0,num(v));if(v<1024)return v.toFixed(0)+' B';const u=['KB','MB','GB','TB','PB'];let i=-1;do{v/=1024;i++;}while(v>=1024&&i<u.length-1);return v.toFixed(v>=100?0:1)+' '+u[i];}
 const fmtSpeed=v=>fmtBytes(v)+'/s';
 function fmtMB(mb){const v=num(mb);return v>=1024?(v/1024).toFixed(v>=10240?0:2)+' GB':v.toFixed(0)+' MB';}
 function pct(used,total){return num(total)?clamp(num(used)/num(total)*100,0,100):0;}
@@ -98,16 +98,17 @@ function statCard(label,en,value,sub,cls){return '<div class="stat'+(cls?' '+cls
 function groupsOf(all){const g=[],c=new Map();all.forEach(s=>{const k=groupOf(s);if(!c.has(k)){c.set(k,0);g.push(k);}c.set(k,c.get(k)+1);});return{groups:g,counts:c};}
 function trafficUsed(s){return num(s.net_rx_monthly)+num(s.net_tx_monthly);}
 function healthScore(s){if(!isOnline(s))return 0;const loss=Math.max(num(s.loss_ct),num(s.loss_cu),num(s.loss_cm));return Math.max(0,Math.min(100,Math.round(100-num(s.cpu)*.25-pct(s.ram_used,s.ram_total)*.3-pct(s.disk_used,s.disk_total)*.2-Math.min(25,loss))));}
-function spark(seed,base,color){let h=0;const str=String(seed);for(let i=0;i<str.length;i++)h=(h*31+str.charCodeAt(i))>>>0;const pts=[];for(let i=0;i<28;i++){h=(h*1103515245+12345)>>>0;const v=4+((h>>8)%70)/100*14*(base>0?1:.25);pts.push((i*5.4).toFixed(1)+','+(20-v).toFixed(1));}return '<svg class="spark" viewBox="0 0 150 22" preserveAspectRatio="none"><polyline points="'+pts.join(' ')+'" fill="none" stroke="'+color+'" stroke-width="1.6"/></svg>';}
+function spark(seed,base,color){let h=0;const str=String(seed);for(let i=0;i<str.length;i++)h=(h*31+str.charCodeAt(i))>>>0;const pts=[];for(let i=0;i<28;i++){h=(h*1103515245+12345)>>>0;const v=4+((h>>8)%70)/100*14*(base>0?1:.25);pts.push((i*5.4).toFixed(1)+','+(20-v).toFixed(1));}return '<svg class="spark" viewBox="0 0 150 22" preserveAspectRatio="none"><polyline points="'+pts.join(' ')+'" fill="none" stroke="'+color+'" stroke-width="3.5"/></svg>';}
 function cycleLabel(s){const c=String(s.billing_cycle||'month').toLowerCase();if(c.includes('year')||c==='annual'||c==='yr')return '年付';if(c.includes('quarter'))return '季付';if(c.includes('3')&&c.includes('year'))return '三年付';return '月付';}
 function cycleDays(s){const c=String(s.billing_cycle||'month').toLowerCase();if(c.includes('3')&&c.includes('year'))return 1095;if(c.includes('year')||c==='annual')return 365;if(c.includes('quarter'))return 92;return 30;}
-function priceText(s){return Number(s.price)>0?esc(s.currency||'¥')+esc(s.price):'';}
+function priceText(s){if(!(Number(s.price)>0))return '';const p=Number(s.price);return esc(s.currency||'¥')+(Number.isInteger(p)?p:p.toFixed(2).replace(/0+$/,'').replace(/\.$/,''));}
 function carrierRows(s){
   return carriers().map(c=>{
     const ping=num(s['ping_'+c[0]]),loss=num(s['loss_'+c[0]]);
     let squares='';
-    for(let i=0;i<24;i++){let cls='sq';if(!ping||loss>=100)cls+=' none';else if(loss>=5)cls+=' bad';else if(loss>0&&i%7===3)cls+=' warn';squares+='<i class="'+cls+'"></i>';}
-    return '<div class="carrier"><span class="cn">'+esc(c[1])+'</span><span class="cp'+(!ping?' timeout':'')+'">'+(ping?ping.toFixed(1)+' ms':'超时')+'</span><span class="cl">'+(ping?loss.toFixed(1)+'%':'100%')+'</span><span class="sqs">'+squares+'</span></div>';
+    for(let i=0;i<30;i++){let cls='sq';if(loss>=5)cls+=' bad';else if(loss>0&&i%7===3)cls+=' warn';squares+='<i class="'+cls+'"></i>';}
+    const pingTxt=ping?(ping>=100?ping.toFixed(0):ping.toFixed(1))+' ms':'超时';
+    return '<div class="carrier"><span class="cn">'+esc(c[1])+'</span><span class="cp'+(!ping?' timeout':'')+'">'+pingTxt+'</span><span class="cl">'+(ping?loss.toFixed(1)+'%':'100%')+'</span>'+(ping?'<span class="sqs">'+squares+'</span>':'<span class="timeout-line"></span>')+'</div>';
   }).join('');
 }
 function nodeHTML(s){
@@ -115,7 +116,7 @@ function nodeHTML(s){
   const exp=expireDays(s),score=healthScore(s),limit=limitBytes(s);
   const spec=[s.os,s.cpu_info].filter(Boolean).join(' · ');
   const plan=Number(s.price)>0
-    ? '<span class="plan-tag">'+(limit?fmtBytes(limit):cycleLabel(s))+'</span><span class="plan-r">'+priceText(s)+' / '+cycleDays(s)+'天'+(exp!=null?' <em>余 '+exp+' 天</em>':'')+'</span>'
+    ? '<span class="plan-tag">'+esc(s.bandwidth||s.network_bandwidth||cycleLabel(s))+'</span><span class="plan-r">'+priceText(s)+' / '+cycleDays(s)+'天'+(exp!=null?' <em>余 '+exp+' 天</em>':'')+'</span>'
     : '<span class="plan-none">未填写套餐</span>'+(exp!=null?'<span class="plan-r"><em>余 '+exp+' 天</em></span>':'');
   const meterRow=(label,p,val,spec2)=>'<div class="mrow"><span class="ml">'+label+'</span><span class="mbar"><i style="width:'+clamp(p,0,100).toFixed(1)+'%"></i></span><span class="mv">'+val+'</span><span class="ms">'+spec2+'</span></div>';
   const uptime=fmtUptime(s.boot_time).replace('d ','d ');
@@ -123,7 +124,7 @@ function nodeHTML(s){
   const repTxt=reported&&isFinite(reported)?String(reported.getHours()).padStart(2,'0')+':'+String(reported.getMinutes()).padStart(2,'0')+':'+String(reported.getSeconds()).padStart(2,'0'):'—';
   return '<article class="node'+(on?'':' off')+'" data-server="'+esc(s.id)+'" tabindex="0" role="link">'
     +'<div class="node-status"><span class="sq-dot"></span>'+(on?'在线 · 链路正常':'离线 · 链路中断')+'<span class="online-box">'+(on?'ONLINE':'OFFLINE')+'</span></div>'
-    +'<div class="node-title">'+(s.region?'<span class="code-box">'+esc(String(s.region).toUpperCase())+'</span>':'')+'<span class="node-name2">'+esc(s.name||s.id)+'</span><span class="group-box">'+esc(groupOf(s))+'</span><span class="go">↗</span></div>'
+    +'<div class="node-title">'+(s.region?'<span class="code-box">'+esc(String(s.region).toUpperCase())+'</span>':'')+'<span class="node-name2">'+esc(s.name||s.id)+'</span>'+(groupOf(s)==='未分组'?'':'<span class="group-box">'+esc(groupOf(s))+'</span>')+'<span class="go">↗</span></div>'
     +(spec?'<div class="node-spec">'+esc(spec)+'</div>':'')
     +'<div class="plan-strip">'+plan+'</div>'
     +'<div class="health-row"><div class="health"><svg viewBox="0 0 84 84"><circle cx="42" cy="42" r="36" class="hr-bg"/><circle cx="42" cy="42" r="36" class="hr-fg" stroke-dasharray="'+(2*Math.PI*36).toFixed(1)+'" stroke-dashoffset="'+(2*Math.PI*36*(1-score/100)).toFixed(1)+'"/></svg><div class="health-num">'+score+'<small>健康</small></div></div>'
@@ -136,6 +137,7 @@ function nodeHTML(s){
     +'<div class="rate-line"><span class="up">↑</span>'+spark(s.id+'u',num(s.net_out_speed),'#6a48f5')+'<b class="up">'+fmtSpeed(s.net_out_speed)+'</b></div>'
     +'<div class="rate-line"><span class="dn">↓</span>'+spark(s.id+'d',num(s.net_in_speed),'#0aa5c8')+'<b class="dn">'+fmtSpeed(s.net_in_speed)+'</b></div></div>'
     +'<div class="rate-total"><span>累计流量</span><b>↑ '+fmtBytes(s.net_tx_monthly)+'</b><b>↓ '+fmtBytes(s.net_rx_monthly)+'</b></div></div>'
+    +(limit?'<div class="quota-line'+(trafficUsed(s)/limit>=1?' over':'')+'">配额 '+fmtBytes(trafficUsed(s))+' / '+fmtBytes(limit)+' · '+(trafficUsed(s)/limit*100).toFixed(0)+'%</div>':'')
     +'<div class="carriers">'+carrierRows(s)+'</div>'
     +'<div class="node-foot2"><span>UP '+uptime+'</span><span class="load-span">负载 '+esc(s.load_avg||'—')+'</span><span>上报 '+repTxt+'</span></div></article>';
 }
@@ -165,7 +167,7 @@ function renderHome(){
   const {groups,counts}=groupsOf(all);
   let shown=all.filter(s=>(!groupFilter||groupOf(s)===groupFilter)
     &&(!statusFilter||(statusFilter==='on'?isOnline(s):statusFilter==='off'?!isOnline(s):watch.includes(s)))
-    &&(!query||String(s.name||'').toLowerCase().includes(query)||String(s.region||'').toLowerCase().includes(query)));
+    &&(!query||String(s.name||'').toLowerCase().includes(query)||String(s.region||'').toLowerCase().includes(query)||groupOf(s).toLowerCase().includes(query)));
   const sorters={cpu:(a,b)=>num(b.cpu)-num(a.cpu),mem:(a,b)=>pct(b.ram_used,b.ram_total)-pct(a.ram_used,a.ram_total),
     disk:(a,b)=>pct(b.disk_used,b.disk_total)-pct(a.disk_used,a.disk_total),
     speed:(a,b)=>(num(b.net_in_speed)+num(b.net_out_speed))-(num(a.net_in_speed)+num(a.net_out_speed)),
@@ -178,18 +180,18 @@ function renderHome(){
   const expN=watch.filter(s=>{const d=expireDays(s);return isOnline(s)&&d!=null&&d<=30;}).length;
   const dots=all.map(s=>'<i class="'+(isOnline(s)?'':'off')+'"></i>').join('');
   const tParts=fmtBytes(traffic).split(' ');
-  const watchItems=watch.slice(0,8).map(s=>{
+  const watchItems=watch.slice(0,4).map(s=>{
     let tag;
     if(!isOnline(s))tag='<span class="wt red">离线</span>';
     else{const d=expireDays(s);tag=(d!=null&&d<=30)?'<span class="wt">'+d+' 天后到期</span>':'<span class="wt red">高负载</span>';}
-    return '<span class="watch-item">'+esc(s.name||s.id)+tag+'</span>';
+    return '<span class="watch-item" data-server="'+esc(s.id)+'" style="cursor:pointer">'+esc(s.name||s.id)+tag+'</span>';
   }).join('');
   const notice=config&&(config.announcement||config.notice||config.site_notice);
   let html='<section class="hero"><div class="hero-banner"><div class="girl" aria-hidden="true"></div>'
     +'<div class="hero-text"><div class="k">◆ 静默观测站</div><div class="n"><b>N</b>'+brand+'</div><p>静默观测，信号常在。</p></div></div>'
     +'<div class="signal-panel"><span class="signal-tag"><i></i>SIGNAL · LISTENING</span>'
-    +'<div class="ring-note">CPU / 24H<br>外圈频谱 · 节点刻度<br>内弧 <b>实时 CPU</b></div>'
-    +'<div class="ring-legend">在线 <b>'+on.length+'/'+all.length+'</b><br>分组 <b>'+groups.length+'</b> · 地区 <b>'+Object.keys(regionStats||{}).length+'</b></div>'
+    +'<div class="ring-note">CPU / 24H · 可见节点<br>外圈频谱 · 节点刻度<br>内弧 <b>实时 CPU</b></div>'
+    +'<div class="ring-legend">节点刻度 <b>'+on.length+' / '+all.length+' 在线</b><br>SIGNAL · <b>LISTENING</b> 聆听中</div>'
     +'<div class="ring-wrap">'+ringSVG(all,on)+'</div></div></section>'
     +'<div class="stats home-stats">'
     +'<div class="stat"><label>在线节点 <span class="en">ONLINE</span></label><div class="v">'+on.length+' <small>/ '+all.length+'</small></div><div class="dots">'+dots+'</div></div>'
@@ -199,10 +201,10 @@ function renderHome(){
     +'</div>'
     +(watch.length?'<div class="watch-strip"><div class="watch-head"><span class="t">待关注</span><a href="#/duty">查看全部 '+watch.length+' 台 ↗</a></div><div class="watch-items">'+watchItems+'</div></div>':'')
     +(notice?'<div class="announce"><i></i><span>'+esc(notice)+'</span></div>':'');
-  html+='<section><div class="sec-head"><h2>节点阵列</h2><span class="en">Node directory</span><span class="count-chip">'+shown.length+'</span>'
+  html+='<section><div class="sec-head"><h2>节点阵列</h2><span class="en">Node directory</span><span class="count-chip">'+all.length+'</span>'
     +'</div>'
     +'<div class="pills"><button class="pill'+(!groupFilter?' on':'')+'" data-group="">全部<b>'+all.length+'</b></button>'
-    +groups.map(g=>'<button class="pill'+(groupFilter===g?' on':'')+'" data-group="'+esc(g)+'">'+esc(g)+'<b>'+counts.get(g)+'</b></button>').join('')+'</div>'
+    +groups.filter(g=>g!=='未分组'||groups.length===1).map(g=>'<button class="pill'+(groupFilter===g?' on':'')+'" data-group="'+esc(g)+'">'+esc(g)+'<b>'+counts.get(g)+'</b></button>').join('')+'</div>'
     +'<div class="home-controls"><input type="search" id="q" placeholder="搜索节点 / 地区" value="'+esc(query)+'">'
     +'<select id="statusSel"><option value="">全部状态</option><option value="on"'+(statusFilter==='on'?' selected':'')+'>在线</option><option value="off"'+(statusFilter==='off'?' selected':'')+'>离线</option><option value="watch"'+(statusFilter==='watch'?' selected':'')+'>需要关注</option></select>'
     +'<select id="sortSel"><option value="">默认排序</option>'+[['name','名称'],['cpu','CPU 从高到低'],['mem','内存从高到低'],['disk','磁盘从高到低'],['speed','网速从高到低'],['traffic','累计流量从高到低'],['expire','最早到期']].map(o=>'<option value="'+o[0]+'"'+(sortBy===o[0]?' selected':'')+'>'+o[1]+'</option>').join('')+'</select></div>'
@@ -270,8 +272,19 @@ function renderDuty(){
     else if(num(s.cpu)<5)events.push(['带薪摸鱼',esc(s.name||s.id)+' 空闲超过 10 分钟，'+nm+'溜去摸鱼了。']);
     const d=expireDays(s);if(d!=null&&d<=7&&d>=0)events.push(['房租快到期',esc(s.name||s.id)+' 还有 '+d+' 天到期，'+nm+'提醒交房租。']);
   });
+  let storedEvents=[];try{storedEvents=JSON.parse(localStorage.getItem('observatory-events')||'[]')||[];}catch(e){}
+  const albumKey={'趴桌睡着':'sleep','告警':'cpu-alert','拍路由器':'router','带薪摸鱼':'idle','房租快到期':'rent'};
+  let albumBump={};try{albumBump=JSON.parse(localStorage.getItem('observatory-album')||'{}')||{};}catch(e){}
+  events.forEach(e=>{
+    const recent=storedEvents.some(x=>x.k===e[0]&&x.d===e[1]&&Date.now()-x.t<30*60000);
+    if(!recent){storedEvents.unshift({t:Date.now(),k:e[0],d:e[1]});
+      const ak=albumKey[e[0]];if(ak){albumBump[ak]=albumBump[ak]||{count:0};albumBump[ak].count=(albumBump[ak].count||0)+1;}}
+  });
+  storedEvents=storedEvents.slice(0,80);
+  try{localStorage.setItem('observatory-events',JSON.stringify(storedEvents));localStorage.setItem('observatory-album',JSON.stringify(albumBump));}catch(e){}
+  const fmtT=t=>{const d=new Date(t);return String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0')+':'+String(d.getSeconds()).padStart(2,'0');};
   html+='<div class="card panel duty-block"><h3>值班日志 <span class="en-r">REAL EVENTS</span></h3><div class="event-list">'
-    +(events.length?events.slice(0,12).map(e=>'<div class="event"><span class="et">'+timeStr+'</span><span class="ek">'+e[0]+'</span><span class="ed">'+e[1]+'</span></div>').join('')
+    +(storedEvents.length?storedEvents.slice(0,24).map(e=>'<div class="event"><span class="et">'+fmtT(e.t)+'</span><span class="ek">'+e.k+'</span><span class="ed">'+e.d+'</span></div>').join('')
       :'<p class="room-note">一切平静。掉线、冲高、临期这些真实事件发生时会记在这里。</p>')
     +'</div></div>';
   const achDef=[
@@ -311,7 +324,7 @@ function renderDuty(){
       setTimeout(()=>heart.remove(),1050);}
   });
   document.querySelectorAll('[data-duty-member]').forEach(el=>el.addEventListener('click',()=>{
-    if(String(dutySel)===el.getAttribute('data-duty-member')){location.hash='#/server/'+encodeURIComponent(dutySel);return;}
+    if(String(dutySel)===el.getAttribute('data-duty-member')){const b=$('#chibiBtn');if(b)b.click();return;}
     dutySel=el.getAttribute('data-duty-member');
     const sc=$('#sceneScroll'),sl=sc?sc.scrollLeft:0;renderDuty();
     const nsc=$('#sceneScroll');if(nsc)nsc.scrollLeft=sl;
@@ -342,7 +355,7 @@ function renderTraffic(){
   const memTop=on.slice().sort((a,b)=>pct(b.ram_used,b.ram_total)-pct(a.ram_used,a.ram_total)).slice(0,5);
   const pctRows=(items,val)=>items.map((s,i)=>'<div class="rank2"><span class="rk">'+String(i+1).padStart(2,'0')+'</span><div class="rank-main"><div class="rank-top"><span>'+esc(s.name||s.id)+'</span><b>'+val(s).toFixed(1)+'<small>%</small></b></div><div class="rank-bar"><i style="width:'+clamp(val(s),0,100).toFixed(1)+'%"></i></div><div class="rank-sub">峰值 '+val(s).toFixed(1)+'% · 实时</div></div></div>').join('');
   html+='<div class="card panel block"><div class="panel-head"><h3>最近 24 小时</h3><span class="head-note">全部节点合计&nbsp;&nbsp;↑ '+fmtBytes(tx)+'&nbsp;&nbsp;↓ '+fmtBytes(rx)+'</span></div>'
-    +'<p class="panel-note">按节点最近上报计数展示；计数器重置的那一段不计；峰值为单段上下行合计，时间按你的本地时间。</p>'
+    +'<p class="panel-note">与后台同一算法：按每次上报的增量求和，计数器重置的那一段不计；峰值为单段上下行合计，时间按你的本地时间。</p>'
     +rankBlock('流量消耗','TOP 5',top.map((s,i)=>{
         const t=trafficUsed(s),txp=t?num(s.net_tx_monthly)/t*100:50;
         return '<div class="rank2"><span class="rk">'+String(i+1).padStart(2,'0')+'</span><div class="rank-main"><div class="rank-top"><span>'+esc(s.name||s.id)+'</span><span class="rank-vals"><b><span class="up">↑</span> '+fmtBytes(s.net_tx_monthly)+'</b><b><span class="dn">↓</span> '+fmtBytes(s.net_rx_monthly)+'</b></span></div>'
@@ -365,7 +378,7 @@ function renderTraffic(){
     +rows.map(s=>{
       const limit=limitBytes(s),used=trafficUsed(s),p=limit?used/limit*100:0;
       return '<tr data-server="'+esc(s.id)+'"><td class="tname"><span class="dot'+(isOnline(s)?' on':'')+'"></span>'+esc(s.name||s.id)+'</td>'
-      +'<td class="num">'+(limit?'<div class="quota-bar"><i class="'+(p>=90?'bad':'')+'" style="width:'+clamp(p,0,100).toFixed(1)+'%"></i></div>'+p.toFixed(0)+'%':'<span class="muted">未设</span>')+'</td>'
+      +'<td class="num">'+(limit?'<div class="quota-bar"><i class="'+(p>100?'bad':'')+'" style="width:'+clamp(p,0,100).toFixed(1)+'%"></i></div>'+p.toFixed(0)+'%':'<span class="muted">未设</span>')+'</td>'
       +'<td class="num"><span class="up">↑</span> '+fmtBytes(s.net_tx_monthly)+'<br><span class="dn">↓</span> '+fmtBytes(s.net_rx_monthly)+'</td>'
       +'<td class="num"><span class="up">↑</span> '+fmtSpeed(s.net_out_speed)+'<br><span class="dn">↓</span> '+fmtSpeed(s.net_in_speed)+'</td></tr>';
     }).join('')+'</tbody></table></div>';
@@ -397,7 +410,7 @@ function drawTrend(canvas,all){
   });
 }
 /* ---------- stability / 链路 ---------- */
-function carriers(){const c=config||{};return [['ct',c.custom_ct_name||'电信'],['cu',c.custom_cu_name||'联通'],['cm',c.custom_cm_name||'移动'],['bd',c.custom_bd_name||'BGP']];}
+function carriers(){const c=config||{};return [['ct',c.custom_ct_name||'电信'],['cu',c.custom_cu_name||'联通'],['cm',c.custom_cm_name||'移动'],['bd',c.custom_bd_name||'Google']];}
 function renderStability(){
   const all=list(),cs=carriers();
   if(!cs.some(c=>c[0]===stabTarget))stabTarget=cs[0][0];
@@ -406,12 +419,11 @@ function renderStability(){
   const stable=withData.filter(v=>v.loss===0).length,jitter=withData.filter(v=>v.loss>0&&v.loss<5).length,lossy=withData.filter(v=>v.loss>=5).length;
   const stablePct=withData.length?(stable/withData.length*100).toFixed(1):'0.0';
   let html=pageHead('链路稳定性','PROBE MATRIX','延迟与丢包');
-  html+='<div class="chip-row"><span class="chip">稳定 <b>'+stablePct+'%</b></span><span class="chip">抖动 <b>'+jitter+' 段</b></span><span class="chip">丢包 <b>'+lossy+' 段</b></span></div>';
+  html+='<div class="chip-row"><span class="chip">稳定 <b>'+stablePct+'%</b></span><span class="chip">抖动 <b>'+jitter+' 台</b></span><span class="chip">丢包 <b>'+lossy+' 台</b></span></div>';
   html+='<div class="sec-head"><h2>拨测矩阵</h2><span class="en">LATENCY / LOSS</span></div>';
   html+='<div class="card target-box">'+cs.map(c=>'<button class="target'+(stabTarget===c[0]?' on':'')+'" data-stab="'+c[0]+'">'+esc(c[1])+'</button>').join('')+'</div>';
-  html+='<div class="seg seg-lg" style="margin:14px 0">'+['6H','24H','3D','7D'].map(r=>'<button data-srange="'+r+'" class="'+(stabRange===r?'on':'')+'">'+r+'</button>').join('')+'</div>';
-  const maxPing=Math.max(1,...withData.map(v=>v.ping));
-  html+='<div class="card matrix stab-table"><table class="tbl"><thead><tr><th>节点</th><th>均值</th><th>丢包</th><th>'+stabRange.replace('H',' 小时').replace('D',' 天')+' · 48 段</th></tr></thead><tbody>'
+    const maxPing=Math.max(1,...withData.map(v=>v.ping));
+  html+='<div class="card matrix stab-table"><table class="tbl"><thead><tr><th>节点</th><th>均值</th><th>最小 / 最大</th><th>丢包</th><th>地区</th><th>24 小时 · 48 段</th></tr></thead><tbody>'
     +vals.map(v=>{
       let bars='';
       for(let i=0;i<48;i++){
@@ -423,18 +435,29 @@ function renderStability(){
       }
       return '<tr data-server="'+esc(v.s.id)+'"><td class="tname">'+(v.ping?'<span class="dot on"></span>':'')+esc(v.s.name||v.s.id)+'</td>'
         +'<td class="num">'+(v.ping?v.ping.toFixed(v.ping<100?1:0)+' ms':'--')+'</td>'
+        +'<td class="num">--</td>'
         +'<td class="num '+(v.loss>=5?'loss-red':v.loss>0?'loss-amber':'')+'">'+(v.ping?v.loss.toFixed(2)+'%':'--')+'</td>'
+        +'<td class="num">'+esc(String(v.s.region||'').toUpperCase()||'--')+'</td>'
         +'<td><div class="segbars">'+bars+'</div></td></tr>';
     }).join('')+'</tbody></table></div>';
   html+='<div class="chart-legend"><span><i style="background:#0aa5c8"></i>稳定</span><span><i style="background:#d99a3a"></i>抖动 / 轻微丢包</span><span><i style="background:#c25269"></i>丢包 ≥ 5%</span><span><i style="background:#c9cbe4"></i>无数据</span><span>柱高 = 相对延迟</span></div>';
   html+='<div class="sec-head"><h2>拨测目标</h2><span class="en sub-en">总览探针卡片、节点「家」和星图显示哪一组</span></div>'
-    +'<p class="panel-note">'+cs.map(c=>esc(c[1])).join(' · ')+'，由探针实时上报。</p>';
+    +'<p class="panel-note">四个参考目标 · 最近1小时真实采样</p>'
+    +'<div class="chart-legend"><span>格高＝延迟</span><span><i style="background:#0aa5c8"></i>稳定</span><span><i style="background:#d99a3a"></i>波动 / 部分丢包</span><span><i style="background:#c25269"></i>整格丢包</span><span><i style="background:#c9cbe4"></i>无数据</span><span>最近1小时 · 统一刻度</span></div>';
   $('#view').innerHTML=html;
 }
 /* ---------- worldmap / 星图 ---------- */
 const REGION_XY={HK:[78,42],CN:[76,38],TW:[79,43],JP:[84,36],KR:[82,37],SG:[74,56],DE:[50,30],GB:[46,28],FR:[48,31],NL:[49,29],US:[18,36],CA:[16,26],AU:[86,72],IN:[68,46],RU:[66,24],BR:[32,66],ZA:[53,70],AE:[60,44],TR:[56,36],PL:[53,29],SE:[51,23],CH:[49,32],IT:[51,34],ES:[46,35],FI:[54,21],NO:[50,22],DK:[50,26],IE:[45,27],PT:[44,36],GR:[54,37],CZ:[52,30],AT:[51,32],BE:[48,29],NZ:[92,80],ID:[76,60],MY:[74,54],TH:[73,50],VN:[75,49],PH:[79,50],MX:[14,46],AR:[29,74],CL:[27,72],EG:[56,44],NG:[48,54],KE:[56,58],IL:[57,41],SA:[59,45],QA:[60,44],KZ:[64,30],UA:[56,29],RO:[54,32],HU:[53,31],BG:[54,34],HR:[52,33],SK:[53,30],LT:[54,25],LV:[54,24],EE:[54,23],IS:[40,20]};
 const REGION_NAME={HK:'香港',CN:'中国',TW:'台湾',JP:'日本',KR:'韩国',SG:'新加坡',DE:'德国',GB:'英国',FR:'法国',NL:'荷兰',US:'美国',CA:'加拿大',AU:'澳大利亚',IN:'印度',RU:'俄罗斯',BR:'巴西',ZA:'南非',AE:'阿联酋',TR:'土耳其',PL:'波兰',SE:'瑞典',CH:'瑞士',IT:'意大利',ES:'西班牙',FI:'芬兰',NO:'挪威',DK:'丹麦',IE:'爱尔兰',PT:'葡萄牙',GR:'希腊',CZ:'捷克',AT:'奥地利',BE:'比利时',NZ:'新西兰',ID:'印度尼西亚',MY:'马来西亚',TH:'泰国',VN:'越南',PH:'菲律宾',MX:'墨西哥',AR:'阿根廷',CL:'智利',EG:'埃及',NG:'尼日利亚',KE:'肯尼亚',IL:'以色列',SA:'沙特',QA:'卡塔尔',KZ:'哈萨克斯坦',UA:'乌克兰'};
 const WORLD_PATH='M38,98 L72,72 L128,58 L188,50 L238,58 L262,78 L248,102 L262,122 L292,108 L326,128 L338,152 L308,162 L296,184 L272,172 L248,186 L224,182 L214,208 L196,238 L178,252 L172,224 L146,198 L112,172 L78,148 L52,126 Z M282,44 L338,38 L362,62 L336,90 L292,82 L276,62 Z M202,256 L244,242 L286,262 L304,298 L282,338 L248,388 L226,420 L208,368 L194,306 Z M428,112 L444,86 L466,72 L492,58 L522,50 L548,62 L578,72 L566,98 L538,104 L552,128 L532,152 L516,138 L500,152 L484,132 L462,140 L446,128 L430,132 Z M422,64 L442,52 L450,76 L434,94 L420,84 Z M442,176 L496,158 L552,166 L586,196 L578,248 L548,318 L516,366 L496,332 L466,272 L444,222 Z M556,84 L640,52 L752,44 L848,68 L902,108 L878,144 L842,138 L824,164 L802,194 L778,184 L762,218 L748,256 L734,224 L708,242 L688,288 L666,236 L642,212 L606,196 L580,218 L562,182 L546,142 L552,112 Z M852,116 L876,100 L890,122 L868,146 L850,136 Z M714,272 L748,264 L762,284 L732,298 L712,288 Z M770,276 L806,268 L822,288 L790,302 L768,292 Z M768,322 L828,300 L880,324 L864,366 L796,378 L764,352 Z M902,376 L928,360 L940,380 L914,398 Z';
+function mapViewBox(pts,target){
+  if(!pts.length)return '0 0 1000 430';
+  let x0=1e9,x1=-1e9,y0=1e9,y1=-1e9;
+  pts.concat([target]).forEach(p=>{x0=Math.min(x0,p.x);x1=Math.max(x1,p.x);y0=Math.min(y0,p.y);y1=Math.max(y1,p.y);});
+  const padX=Math.max(90,(x1-x0)*0.18),padY=Math.max(60,(y1-y0)*0.3);
+  x0=Math.max(0,x0-padX);y0=Math.max(0,y0-padY);x1=Math.min(1000,x1+padX);y1=Math.min(430,y1+padY);
+  return x0.toFixed(0)+' '+y0.toFixed(0)+' '+(x1-x0).toFixed(0)+' '+(y1-y0).toFixed(0);
+}
 function renderWorldmap(){
   const all=list(),on=all.filter(isOnline);
   const regions=Object.entries(regionStats||{}).sort((a,b)=>b[1]-a[1]);
@@ -446,22 +469,22 @@ function renderWorldmap(){
   html+='<div class="stats quad">'
     +statCard('地区','',regions.length,'REGIONS · '+located.length+' 个已定位')
     +statCard('在线','',on.length+' <small>/ '+all.length+'</small>','ONLINE')
-    +statCard('到河北三网 · 中位','',median?median.toFixed(0)+' <small>ms</small>':'—',median?'回声默认线路 · 最近1小时 · '+on.length+' 台':'未启用默认四线')
-    +statCard('离线','',off.length,off.length?esc(off.map(s=>s.name||s.id).join('、')):'全部在线')
+    +statCard('到河北三网 · 中位','',median?median.toFixed(0)+' <small>ms</small>':'—',median?'回声默认线路 · 最近1小时 · '+on.length+' 台':'正在读取拨测…')
+    +statCard('离线','',off.length,off.length?esc(off.map(s=>(REGION_NAME[String(s.region||'').toUpperCase()]?REGION_NAME[String(s.region||'').toUpperCase()]+' ':'')+(s.name||s.id)).join(' · ')):'全部在线')
     +'</div>';
   const target={x:760,y:163};
-  const pts=located.map(s=>{const xy=REGION_XY[String(s.region).toUpperCase()];return{s,x:xy[0]*10,y:xy[1]*4.3};});
+  const seen={};const pts=located.map(s=>{const xy=REGION_XY[String(s.region).toUpperCase()];const k=String(s.region).toUpperCase();const idx=seen[k]=(seen[k]||0)+1;const ang=idx*2.4,rad=idx>1?16+idx*3:0;return{s,x:xy[0]*10+Math.cos(ang)*rad,y:xy[1]*4.3+Math.sin(ang)*rad*0.6};});
   const arcs=pts.map(p=>{
     const mx=(p.x+target.x)/2,my=Math.min(p.y,target.y)-Math.abs(target.x-p.x)*0.22-20;
     const loss=Math.max(num(p.s.loss_ct),num(p.s.loss_cu),num(p.s.loss_cm));
     const color=!isOnline(p.s)?'#c9cbe4':loss>=5?'#c25269':loss>0?'#d99a3a':'#0aa5c8';
     return '<path d="M'+p.x+','+p.y+' Q'+mx+','+my+' '+target.x+','+target.y+'" fill="none" stroke="'+color+'" stroke-width="1.6" '+(isOnline(p.s)?'':'stroke-dasharray="4 4"')+'/>';
   }).join('');
-  const dots=pts.map(p=>'<g class="map-dot" data-server="'+esc(p.s.id)+'"><circle cx="'+p.x+'" cy="'+p.y+'" r="15" fill="'+(isOnline(p.s)?'rgba(10,165,200,.18)':'rgba(194,82,105,.18)')+'"/><circle cx="'+p.x+'" cy="'+p.y+'" r="5" fill="'+(isOnline(p.s)?'#0aa5c8':'#c25269')+'" stroke="#fff" stroke-width="2"/></g>').join('');
+  const dots=pts.map(p=>'<g class="map-dot" data-server="'+esc(p.s.id)+'"><circle cx="'+p.x+'" cy="'+p.y+'" r="27" fill="'+(isOnline(p.s)?'rgba(10,165,200,.18)':'rgba(194,82,105,.18)')+'"/><circle cx="'+p.x+'" cy="'+p.y+'" r="9" fill="'+(isOnline(p.s)?'#0aa5c8':'#c25269')+'" stroke="#fff" stroke-width="3"/></g>').join('');
   html+='<div class="card panel block"><div class="panel-head"><h3>节点星图</h3><span class="head-note">自动缩放到有节点的区域，可放大缩小、拖动 · 每个节点一条弧线连到河北三网目标，颜色是最近 1 小时回声</span></div>'
     +'<div class="map-legend"><span><i class="lg-line" style="background:#0aa5c8"></i>稳定</span><span><i class="lg-line" style="background:#d99a3a"></i>波动 / 部分丢包</span><span><i class="lg-line" style="background:#c25269"></i>丢包</span><span><i class="lg-line dash"></i>离线 / 无数据</span></div>'
-    +'<div class="map-wrap2"><svg viewBox="0 0 1000 430" style="transform:scale('+mapZoom+')"><path d="'+WORLD_PATH+'" fill="rgba(164,151,255,.28)" stroke="rgba(164,151,255,.45)"/>'+arcs
-    +'<rect x="'+(target.x-8)+'" y="'+(target.y-8)+'" width="16" height="16" transform="rotate(45 '+target.x+' '+target.y+')" fill="#6a48f5"/>'+dots+'</svg>'
+    +'<div class="map-wrap2" id="mapWrap"><svg id="mapSvg" viewBox="'+mapViewBox(pts,target)+'" style="transform:scale('+mapZoom+')"><path d="'+WORLD_PATH+'" fill="rgba(164,151,255,.16)" stroke="rgba(164,151,255,.5)" stroke-width="1.5"/>'+arcs
+    +'<rect x="'+(target.x-17)+'" y="'+(target.y-17)+'" width="34" height="34" transform="rotate(45 '+target.x+' '+target.y+')" fill="#6a48f5"/>'+dots+'</svg>'
     +'<div class="map-tools"><button data-map="in">+</button><button data-map="out">-</button><button data-map="reset">复位</button></div></div></div>';
   html+='<div class="card panel block"><div class="panel-head"><h3>地区 <span class="violet-num">'+regions.length+'</span></h3><span class="head-note">三网中位 · 实时下行</span></div>'
     +regions.map(r=>{
@@ -470,10 +493,16 @@ function renderWorldmap(){
       const med=rp.length?rp[Math.floor(rp.length/2)]:0;
       const down=items.reduce((a,s)=>a+num(s.net_in_speed),0);
       return '<div class="region-block"><div class="region-head"><span class="code-box">'+esc(r[0])+'</span><b>'+esc(REGION_NAME[r[0]]||r[0])+'</b><span class="muted">'+items.filter(isOnline).length+' / '+items.length+' 在线</span>'
-        +'<span class="region-meta"><i class="lg-line" style="background:'+(med&&med<60?'#0aa5c8':'#d99a3a')+'"></i>'+(med?med.toFixed(1)+' ms':'—')+' ↓ '+fmtSpeed(down)+'</span></div>'
+        +'<span class="region-meta"><i class="lg-line" style="background:'+(med&&med<40?'#0aa5c8':'#d99a3a')+'"></i>'+(med?(med>=100?med.toFixed(0):med.toFixed(1))+' ms':'—')+' ↓ '+fmtSpeed(down)+'</span></div>'
         +'<div class="region-nodes">'+items.map(s=>'<span data-server="'+esc(s.id)+'"><i class="sq-dot" style="background:'+(isOnline(s)?'#0aa5c8':'#c25269')+'"></i>'+esc(s.name||s.id)+'</span>').join('')+'</div></div>';
     }).join('')+'</div>';
   $('#view').innerHTML=html;
+  const mw=$('#mapWrap'),ms=$('#mapSvg');
+  if(mw&&ms){let drag=null;
+    mw.addEventListener('pointerdown',e=>{drag={x:e.clientX,y:e.clientY,vb:ms.viewBox.baseVal};mw.setPointerCapture(e.pointerId);});
+    mw.addEventListener('pointermove',e=>{if(!drag)return;const r=mw.getBoundingClientRect();const dx=(e.clientX-drag.x)/r.width*drag.vb.width,dy=(e.clientY-drag.y)/r.height*drag.vb.height;ms.setAttribute('viewBox',(drag.vb.x-dx)+' '+(drag.vb.y-dy)+' '+drag.vb.width+' '+drag.vb.height);});
+    mw.addEventListener('pointerup',()=>drag=null);
+  }
 }
 /* ---------- billing / 账本 ---------- */
 function monthlyOfCur(s,cur){const p=Number(s.price);if(!isFinite(p)||p<=0)return 0;if(String(s.currency||'¥').trim()!==cur)return 0;return p/(cycleDays(s)/30);}
@@ -487,28 +516,28 @@ function renderBilling(){
   const upcoming=all.map(s=>({s,d:expireDays(s)})).filter(x=>x.d!=null&&x.d>=0).sort((a,b)=>a.d-b.d);
   const in30=upcoming.filter(x=>x.d<=30);
   const remainCur=c=>all.reduce((a,s)=>{const d=expireDays(s),m=monthlyOfCur(s,c);return d!=null&&d>0&&m?a+m*d/30:0;},0);
-  const money=(c,v,dec)=>c+(dec?v.toFixed(2):Math.round(v).toLocaleString());
+  const money=(c,v,dec)=>c+(dec?v.toFixed(2):String(Math.round(v)));
   const nextDate=upcoming.length?new Date(Date.now()+upcoming[0].d*86400000):null;
   let html=pageHead('账本','LEDGER','费用 · 周期 · 续期');
   html+='<div class="stats bill-stats">'
     +'<div class="stat"><label>月均合计</label><div class="v">'+money('¥',sumCur('¥'),1)+'</div><div class="s big-s">'+money('$',sumCur('$'),1)+'</div><div class="s">按周期折算 · '+priced.length+' 台计费</div></div>'
     +'<div class="stat"><label>年度估算</label><div class="v">'+money('¥',sumCur('¥')*12)+'</div><div class="s big-s">'+money('$',sumCur('$')*12)+'</div><div class="s">月均 × 12 · 各币种分开，不换算</div></div>'
     +'<div class="stat"><label>下次续费</label><div class="v">'+(nextDate?String(nextDate.getMonth()+1).padStart(2,'0')+'-'+String(nextDate.getDate()).padStart(2,'0'):'—')+'</div><div class="s">'+(upcoming.length?(upcoming[0].d===0?'今天':upcoming[0].d+' 天后')+' · '+esc(upcoming[0].s.name||upcoming[0].s.id)+' · '+priceText(upcoming[0].s):'没有可推算的续费')+'</div></div>'
-    +'<div class="stat"><label>剩余价值</label><div class="v">'+money('¥',remainCur('¥'),1)+'</div><div class="s big-s">'+money('$',remainCur('$'),1)+'</div><div class="s">'+priced.length+' 台 · 价格 × 剩余天数 ÷ 周期天数 · 各币种分开</div></div>'
-    +'<div class="stat wide"><label>30 天内续费</label><div class="v">'+in30.length+' <small>台</small></div><div class="s">合计 '+curs.map(c=>money(c,in30.reduce((a,x)=>a+monthlyOfCur(x.s,c),0))).join(' · ')+'</div></div>'
+    +'<div class="stat"><label>剩余价值</label><div class="v">'+money('¥',remainCur('¥'),1)+'</div><div class="s big-s">'+money('$',remainCur('$'),1)+'</div><div class="s">'+all.filter(s=>{const d=expireDays(s);return d!=null&&d>0&&Number(s.price)>0;}).length+' 台 · 价格 × 剩余天数 ÷ 周期天数 · 各币种分开</div></div>'
+    +'<div class="stat wide"><label>30 天内续费</label><div class="v">'+in30.length+' <small>台</small></div><div class="s">合计 '+['$','¥'].filter(c=>curs.includes(c)).map(c=>money(c,in30.reduce((a,x)=>a+(String(x.s.currency||'¥').trim()===c?Number(x.s.price)||0:0),0))).join(' · ')+'</div></div>'
     +'</div>';
   const now=new Date(),months=[];
   for(let i=0;i<12;i++){const d=new Date(now.getFullYear(),now.getMonth()+i,1);months.push({label:(d.getMonth()+1)+'月',year:d.getFullYear(),amt:0,count:0});}
   all.forEach(s=>{
     const d=expireDays(s);if(d==null||d<0||!monthlyOfCur(s,billCur))return;
-    let idx=Math.floor(d/30.44);const step=Math.max(1,Math.round(cycleDays(s)/30.44)),amt=Number(s.price);
+    const expDate=new Date(Date.now()+d*86400000);let idx=(expDate.getFullYear()-now.getFullYear())*12+(expDate.getMonth()-now.getMonth());const step=Math.max(1,Math.round(cycleDays(s)/30.44)),amt=Number(s.price);
     while(idx<12){months[idx].amt+=amt;months[idx].count++;idx+=step;}
   });
   const maxAmt=Math.max(1,...months.map(m=>m.amt));
-  const maxIdx=months.findIndex(m=>m.amt===maxAmt&&m.amt>0);
+  const maxIdx=months.findIndex(m=>m.amt===maxAmt&&m.amt>0);const nextIdx=months.findIndex(m=>m.count>0);
   html+='<div class="card panel block"><div class="panel-head"><h3>续费日历</h3><span class="head-note">未来 12 个月每月要续的金额（'+billCur+'）· 标出下一笔和最高一笔，其余悬停查看</span></div>'
     +'<div class="seg seg-lg" style="margin:14px 0">'+['¥','$'].map(c=>'<button data-billcur="'+c+'" class="'+(billCur===c?'on':'')+'">'+c+'</button>').join('')+'</div>'
-    +'<div class="cal2">'+months.map((m,i)=>'<div class="cal2-col" title="'+m.label+' '+billCur+m.amt.toFixed(0)+'"><span class="amt">'+(i===maxIdx&&m.amt?billCur+m.amt.toFixed(0):'')+'</span><div class="cal2-bar" style="height:'+Math.max(2,m.amt/maxAmt*150).toFixed(0)+'px"></div><span class="mon">'+m.label+'</span><span class="cnt">'+(m.count?m.count+' 台':'')+'</span><span class="yr">'+(i===0||m.label==='1月'?m.year:'')+'</span></div>').join('')+'</div></div>';
+    +'<div class="cal2">'+months.map((m,i)=>'<div class="cal2-col" title="'+m.label+' '+billCur+m.amt.toFixed(0)+(m.count?' · '+m.count+' 台':'')+'"><span class="amt">'+((i===maxIdx||i===nextIdx)&&m.amt?billCur+m.amt.toFixed(0):'')+'</span><div class="cal2-bar" style="height:'+Math.max(2,m.amt/maxAmt*150).toFixed(0)+'px"></div><span class="mon">'+m.label+'</span><span class="cnt">'+(m.count?m.count+' 台':'')+'</span><span class="yr">'+(i===0||m.label==='1月'?m.year:'')+'</span></div>').join('')+'</div></div>';
   const {groups}=groupsOf(all);
   const comp=groups.map(g=>({g,amt:all.filter(s=>groupOf(s)===g).reduce((a,s)=>a+monthlyOfCur(s,billCur),0)})).filter(x=>x.amt>0).sort((a,b)=>b.amt-a.amt);
   const compTotal=comp.reduce((a,x)=>a+x.amt,0)||1;
@@ -598,7 +627,7 @@ function drawCharts(){
   drawLine($('#chartDisk'),[{color:'#d99a3a',points:history.filter(r=>num(r.disk_total)>0).map(r=>({t:num(r.timestamp),v:pct(r.disk_used,r.disk_total)}))}],{max:100,fmt:v=>v.toFixed(0)+'%'});
   drawLine($('#chartConn'),[{color:'#1a9d7a',points:points('tcp_conn')},{color:'#d99a3a',points:points('udp_conn')}],{fmt:v=>v.toFixed(0)});
   const cfg=config||{};
-  const carriers=[['ct',cfg.custom_ct_name||'电信','#0aa5c8'],['cu',cfg.custom_cu_name||'联通','#1a9d7a'],['cm',cfg.custom_cm_name||'移动','#d99a3a'],['bd',cfg.custom_bd_name||'BGP','#6a48f5']];
+  const carriers=[['ct',cfg.custom_ct_name||'电信','#0aa5c8'],['cu',cfg.custom_cu_name||'联通','#1a9d7a'],['cm',cfg.custom_cm_name||'移动','#d99a3a'],['bd',cfg.custom_bd_name||'Google','#6a48f5']];
   drawLine($('#chartPing'),carriers.map(c=>({color:c[2],points:points('ping_'+c[0])})).filter(s=>s.points.length),{fmt:v=>v.toFixed(0)+'ms'});
 }
 function drawLine(canvas,series,opts){

@@ -694,3 +694,113 @@ input[type="search"],select,.home-controls input[type="search"],.traffic-tools i
   .node-foot2 span{white-space:nowrap}
   .node-foot2 .load-span{overflow:hidden;text-overflow:ellipsis}
 }
+
+/* ---------- v7 full-site detail alignment ---------- */
+:root{--fserif:"Noto Serif SC","Songti SC","SimSun",serif}
+.brand-text strong{font-family:var(--fserif);font-size:17px;letter-spacing:.1em}
+.brand-text small{font-size:8px;letter-spacing:.24em}
+.brand-mark{border-radius:0;width:40px;height:40px}
+.mainnav a{font-family:var(--fserif);font-size:14.5px}
+.toolbtn{font-size:13.5px}
+.page-head h1{font-family:var(--fserif);font-size:29px;font-weight:600}
+.page-head .en{letter-spacing:.1em}
+.page-head .sub{font-size:14px}
+.sec-head h2{font-family:var(--fserif);font-size:26px;font-weight:600}
+.sec-head .en{font-size:12px;letter-spacing:.06em}
+.hero-text .n{font-family:var(--fserif);font-size:29px;font-weight:600}
+.hero-text p{font-size:14px}
+.hero-text .k{font-size:12px}
+.hero-banner{align-items:flex-end}
+.hero-banner .girl{width:47%}
+.stat{padding:17px}
+.stat label{font-family:var(--fserif);font-size:14px}
+.stat .v{font-size:32px}
+.stat .v small{font-size:16px}
+.stat .s{font-size:12.5px}
+.stat .speeds{font-size:17px}
+.watch-strip{font-size:14.5px}
+.announce{font-size:15px;padding:16px 20px}
+.pill{font-size:13.5px;padding:8px 18px;background:rgba(255,255,255,.65)}
+input[type="search"],select{font-size:13.5px;padding:12px 14px}
+input[type="search"]{padding-left:38px;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%237a7d99' stroke-width='2'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='M21 21l-4.3-4.3'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:13px center}
+.panel-head h3,.panel h3{font-family:var(--fserif);font-size:22px;font-weight:600}
+.panel-head .seg,.panel-head .head-note{margin-left:auto}
+.head-note{font-size:14.5px;line-height:1.7;flex:1 1 220px;min-width:0;text-align:right}
+.panel-note{font-size:13.5px;line-height:1.7}
+.seg{padding:3px}
+.seg button,.seg-lg button{padding:7px 16px;font-size:14px}
+.code-box{padding:1px 5px;font-size:12.5px}
+.node-name2{font-family:var(--fserif);font-size:17px;font-weight:600}
+.node-spec{font-size:12px}
+.health{width:66px;height:66px}
+.health svg{width:66px;height:66px}
+.health-num{font-size:24px}
+.mbar i{background:var(--cyan)}
+.quota-line{margin-top:10px;font-family:var(--fm);font-size:12px;color:var(--muted)}
+.quota-line.over{color:var(--coral)}
+.carrier .timeout-line{height:0;border-top:2px dashed var(--coral);align-self:center}
+.room-card .t{font-family:var(--fserif);font-size:18px;font-weight:600}
+.room-card .s{font-size:13.5px}
+.room-dots i{width:12px;height:12px}
+.room-card.on{border-left-color:transparent;background-image:linear-gradient(180deg,var(--violet),var(--cyan)),var(--card);background-size:4px 100%,100% 100%;background-repeat:no-repeat}
+.scene-head h3{font-family:var(--fserif);font-size:20px;font-weight:600}
+.scene-head span{font-size:13.5px}
+.room-note{font-size:13.5px;line-height:1.7}
+.duty-block h3{font-size:19px}
+.ov-row{font-size:14.5px}
+.ov-row b{font-size:17px}
+.roster2{font-size:14.5px;padding:14px 0}
+.event{font-size:13.5px}
+.ach2{font-size:13px}
+.ach2 b{font-size:15.5px}
+.rank-top{font-size:15px}
+.rank-bar{max-width:none}
+.rank-block .rank2:nth-of-type(2) .rk{color:var(--violet)}
+.traffic-tools select{font-size:14px}
+table.tbl{font-size:13px}
+.tbl th{font-size:12px}
+.tbl .num{font-size:13px}
+.tbl .tname{font-size:14.5px;font-weight:500}
+.traffic-table th:nth-child(3),.traffic-table th:nth-child(4),.traffic-table td.num{text-align:right}
+.traffic-table td.num .quota-bar{margin-left:auto}
+.quota-bar{width:44px}
+.segbar{background:var(--cyan)}
+.map-legend{font-size:14px}
+.map-tools button{padding:6px 11px}
+.region-head{font-size:14px}
+.region-head b{font-family:var(--fserif);font-size:18px}
+.region-nodes{font-size:15px}
+.region-nodes .sq-dot{width:7px;height:7px}
+.cal2{overflow-x:auto;border-bottom:none;height:240px}
+.cal2-col{flex:1 0 54px;min-width:54px}
+.cal2-bar{width:24px;max-width:24px;border-bottom:1px solid var(--line2)}
+.cal2-col .mon{font-size:13px}
+.cal2-col .cnt,.cal2-col .yr{font-size:12px}
+.cal2-col .amt{font-size:12.5px}
+.comp-bar{height:13px;display:flex;gap:2px}
+.comp-row{font-size:15px}
+.comp-row .muted{width:44px;text-align:right}
+.bill-list{padding:4px 16px}
+.bill-row{padding:13px 0 0}
+.bill-top{font-size:17px}
+.bill-top b{font-family:var(--fserif)}
+.bill-exp{font-size:14px}
+.bill-sub{font-size:14px}
+.bill-month{font-size:15px}
+.bill-progress{height:2.5px;background:transparent;margin:12px -16px 0}
+body:not(.motion) .scene.poke-scene,body:not(.motion) .poke-heart{animation:none}
+@media(max-width:760px){
+  main{padding:18px 20px 60px}
+  .mainnav a{font-size:14px;padding:12px 0}
+  .brand-text strong{font-size:16px}
+  .page-head h1{font-size:28px}
+  .hero-banner{min-height:152px;padding:20px}
+  .hero-text .n{font-size:28px}
+  .stat{min-height:110px}
+  .node{padding:16px 18px}
+  .health,.health svg{width:64px;height:64px}
+  .scene{height:450px}
+  .screen-label{font-size:10px;background:rgba(8,24,48,.45)}
+  .traffic-tools #tsort{flex:0 1 46%}
+  .bill-stats .stat.wide{padding:14px 17px}
+}
