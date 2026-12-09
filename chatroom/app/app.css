@@ -1149,8 +1149,8 @@ img.room-icon { border-radius: 15px; }
 #msgs {
   background-color: #F6F6F4;
   background-image:
-    linear-gradient(rgba(0,0,0,.055) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(0,0,0,.055) 1px, transparent 1px);
+    linear-gradient(rgba(0,0,0,.028) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(0,0,0,.028) 1px, transparent 1px);
   background-size: 26px 26px;
   padding: 24px 34px;
 }
@@ -1303,7 +1303,10 @@ img.room-icon { border-radius: 15px; }
 body, #sidebar, #main, #meView, #discoverView, #searchView, #blockedView, #userMomentsView, #userProfileView, #authArea {
   background-color: #F6F6F4;
   background-image:
-    linear-gradient(rgba(0,0,0,.055) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(0,0,0,.055) 1px, transparent 1px);
+    linear-gradient(rgba(0,0,0,.028) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(0,0,0,.028) 1px, transparent 1px);
   background-size: 26px 26px;
 }
+.room-row { background: rgba(255,255,255,.88); }
+.room-row:hover { background: #FFFFFF; }
+.room-row.active { background: #EFF4EC; }
