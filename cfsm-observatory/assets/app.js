@@ -50,7 +50,7 @@ async function api(path,opts){
 const byId=new Map();let order=[];let stats=null,sysConfig=null,regionStats={};
 let route={name:'home',id:null};let detail=null,history=[],hours=24,rangeNote='';
 let histCache=new Map(),histLoading=new Set(),rateSamples=new Map();
-let groupFilter='',query='',statusFilter='',sortBy='',dutyGroup='',dutySel='',pokeCount=0,billSort='expire',billCur='¥',trafficRange='6H',trafficQuery='',trafficGroup='',trafficSort='quota',stabTarget='ct',stabRange='24H',mapZoom=1;
+let groupFilter='',query='',statusFilter='',sortBy='',dutyGroup='',dutySel='',pokeCount=0,motionOn=true,animKey='',prevNums={},chartTicker=null,billSort='expire',billCur='¥',trafficRange='6H',trafficQuery='',trafficGroup='',trafficSort='quota',stabTarget='ct',stabRange='24H',mapZoom=1;
 function upsert(p){if(!p||!p.id)return;byId.set(p.id,Object.assign({},byId.get(p.id)||{},p));}
 function list(){const rank=new Map(order.map((id,i)=>[id,i]));return [...byId.values()].sort((a,b)=>(rank.has(a.id)?rank.get(a.id):1e9)-(rank.has(b.id)?rank.get(b.id):1e9)||String(a.name||'').localeCompare(String(b.name||'')));}
 const groupOf=s=>String(s.server_group||'').trim()||'未分组';
@@ -396,7 +396,7 @@ function renderDuty(){
       ?'<div class="ach2 got"><b>'+a.name+'</b><span class="quote">'+a.quote+'</span><small>'+a.cond+' · '+a.count+' 次</small></div>'
       :'<div class="ach2"><b>？ ？ ？</b><span>'+a.cond+'</span><small>尚未发现</small></div>').join('')
     +'</div><p class="room-note">图鉴只保存在这台设备的浏览器里。</p></div>';
-  $('#view').innerHTML=html;
+  $('#view').innerHTML=html;markAnimIn('duty:'+dutyGroup);
   const chibi=$('#chibiBtn'),bubble=$('#sceneBubble');
   if(chibi&&bubble)chibi.addEventListener('click',()=>{
     const lines=['嘿嘿，被戳到了。','信号正常，放心。','摸会儿鱼，就一会儿。','别戳啦，在值班呢。','今天也全员在岗哦。','咖啡刚泡好，要来一杯吗？'];
@@ -527,11 +527,11 @@ function renderStability(){
       let bars='';
       for(let i=0;i<48;i++){
         const b=buckets[i];
-        if(!b.p.length){bars+='<i class="segbar none" style="height:5px"></i>';continue;}
+        if(!b.p.length){bars+='<i class="segbar none" style="height:5px;--d:'+i+'"></i>';continue;}
         const bp=b.p.reduce((a,x)=>a+x,0)/b.p.length,bl=b.l.length?b.l.reduce((a,x)=>a+x,0)/b.l.length:0;
         const height=Math.max(4,bp/maxPing*30);
         const cls=bl>=5?'bad':bl>0?'warn':'';
-        bars+='<i class="segbar '+cls+'" style="height:'+height.toFixed(0)+'px"></i>';
+        bars+='<i class="segbar '+cls+'" style="height:'+height.toFixed(0)+'px;--d:'+i+'"></i>';
       }
       return '<tr data-server="'+esc(v.s.id)+'"><td class="tname">'+(v.ping?'<span class="dot on"></span>':'')+esc(v.s.name||v.s.id)+'</td>'
         +'<td class="num">'+(mean?mean.toFixed(mean<100?1:0)+' ms':'--')+'</td>'
@@ -542,7 +542,7 @@ function renderStability(){
   html+='<div class="sec-head"><h2>拨测目标</h2><span class="en sub-en">总览探针卡片、节点「家」和星图显示哪一组</span></div>'
     +'<p class="panel-note">四个参考目标 · 最近1小时真实采样</p>'
     +'<div class="chart-legend"><span>格高＝延迟</span><span><i style="background:#0aa5c8"></i>稳定</span><span><i style="background:#d99a3a"></i>波动 / 部分丢包</span><span><i style="background:#c25269"></i>整格丢包</span><span><i style="background:#c9cbe4"></i>无数据</span><span>最近1小时 · 统一刻度</span></div>';
-  $('#view').innerHTML=html;
+  $('#view').innerHTML=html;markAnimIn('stab:'+stabTarget+':'+stabRange);
 }
 /* ---------- worldmap / 星图 ---------- */
 const REGION_XY={HK:[78,42],CN:[74,40],TW:[79,43],JP:[84,36],KR:[82,37],SG:[74,56],DE:[50,30],GB:[46,28],FR:[48,31],NL:[49,29],US:[14,38],CA:[16,26],AU:[86,72],IN:[68,46],RU:[66,24],BR:[32,66],ZA:[53,70],AE:[60,44],TR:[56,36],PL:[53,29],SE:[51,23],CH:[49,32],IT:[51,34],ES:[46,35],FI:[54,21],NO:[50,22],DK:[50,26],IE:[45,27],PT:[44,36],GR:[54,37],CZ:[52,30],AT:[51,32],BE:[48,29],NZ:[92,80],ID:[76,60],MY:[74,54],TH:[73,50],VN:[75,49],PH:[79,50],MX:[14,46],AR:[29,74],CL:[27,72],EG:[56,44],NG:[48,54],KE:[56,58],IL:[57,41],SA:[59,45],QA:[60,44],KZ:[64,30],UA:[56,29],RO:[54,32],HU:[53,31],BG:[54,34],HR:[52,33],SK:[53,30],LT:[54,25],LV:[54,24],EE:[54,23],IS:[40,20]};
@@ -700,9 +700,38 @@ async function changeRange(h){
   if(route.name==='detail'&&detail)renderDetail();
 }
 function detCell(k,v){return '<div class="det-spec-cell" data-k="'+k+'"><span>'+k+'</span><b title="'+esc(v)+'">'+esc(v)+'</b></div>';}
-function detGauge(cls,k,sub,vHTML,p,color){
+function detGauge(cls,k,sub,vHTML,p,color,raw,dec){
   return '<div class="card det-gauge '+cls+'"><div class="dg-h"><span class="k">'+k+'</span><span class="s" title="'+esc(sub)+'">'+esc(sub)+'</span></div>'
-    +'<div class="dg-v">'+vHTML+'</div><canvas class="dg-spark" data-dgspark="'+cls+'"></canvas><div class="dg-thin"><i style="width:'+clamp(p,0,100).toFixed(1)+'%;background:'+color+'"></i></div></div>';
+    +'<div class="dg-v" data-num="'+cls+'" data-raw="'+num(raw)+'" data-dec="'+(dec||0)+'">'+vHTML+'</div><canvas class="dg-spark" data-dgspark="'+cls+'"></canvas><div class="dg-thin"><i data-bar="'+cls+'" style="width:'+clamp(p,0,100).toFixed(1)+'%;background:'+color+'"></i></div></div>';
+}
+function motionOK(){return motionOn&&!matchMedia('(prefers-reduced-motion: reduce)').matches;}
+function markAnimIn(key){const v=$('#view');const first=animKey!==key;animKey=key;v.classList.toggle('anim-in',first&&motionOK());}
+/* smooth number/bar transitions across WS re-renders: tween from previous value */
+function animateNums(){
+  document.querySelectorAll('[data-num],[data-speed],[data-bytes]').forEach(el=>{
+    const kind=el.hasAttribute('data-num')?'num':el.hasAttribute('data-speed')?'speed':'bytes';
+    const key=kind+':'+(el.getAttribute('data-num')||el.getAttribute('data-speed')||el.getAttribute('data-bytes'));
+    const raw=num(el.getAttribute('data-raw')),dec=num(el.getAttribute('data-dec'));
+    const render=v=>{if(kind==='num')el.innerHTML=v.toFixed(dec)+'<small>%</small>';
+      else if(kind==='speed')el.innerHTML='<em>'+(key.endsWith('up')?'↑':'↓')+'</em>'+fmtSpeed(v);
+      else el.textContent=fmtBytes(v);};
+    const from=prevNums[key];prevNums[key]=raw;
+    if(!motionOK()||from==null||from===raw)return;
+    const t0=performance.now(),dur=700;
+    const step=t=>{const k=Math.min(1,(t-t0)/dur),e=1-Math.pow(1-k,3);render(from+(raw-from)*e);if(k<1&&el.isConnected)requestAnimationFrame(step);};
+    requestAnimationFrame(step);
+  });
+  document.querySelectorAll('[data-bar]').forEach(el=>{
+    const key='bar:'+el.getAttribute('data-bar'),target=parseFloat(el.style.width)||0,from=prevNums[key];
+    prevNums[key]=target;
+    if(!motionOK()||from==null||from===target)return;
+    el.style.transition='none';el.style.width=from+'%';void el.offsetWidth;
+    el.style.transition='width .7s cubic-bezier(.22,1,.36,1)';el.style.width=target+'%';
+  });
+}
+function startChartTicker(){
+  if(chartTicker)return;
+  chartTicker=setInterval(()=>{if(route.name==='detail'&&detail&&!document.hidden&&motionOK())drawCharts();},450);
 }
 function renderDetail(){
   const s=detail,on=isOnline(s),exp=expireDays(s),limit=limitBytes(s);
@@ -750,11 +779,11 @@ function renderDetail(){
     +'<div class="det-scene" role="img" aria-label="节点的家"><span class="det-scene-chip '+(on?'on':'off')+'">'+(on?'● 在家值班':'● 离线休息')+' · '+st[1]+'</span></div>'
     +'<ul class="det-legend">'+legend+'</ul></div>'
     +'<div class="det-gauges">'
-    +detGauge('dg-cpu','处理器',(s.cpu_cores?s.cpu_cores+' 核':'')+(s.load_avg?' · 负载 '+s.load_avg:''),cpu.toFixed(1)+'<small>%</small>',cpu,'var(--violet)')
-    +detGauge('dg-ram','内存',fmtMB(s.ram_used)+' / '+fmtMB(s.ram_total),mem.toFixed(0)+'<small>%</small>',mem,'#0aa5c8')
-    +detGauge('dg-disk','磁盘',fmtMB(s.disk_used)+' / '+fmtMB(s.disk_total),disk.toFixed(1)+'<small>%</small>',disk,'#d99a3a')
+    +detGauge('dg-cpu','处理器',(s.cpu_cores?s.cpu_cores+' 核':'')+(s.load_avg?' · 负载 '+s.load_avg:''),cpu.toFixed(1)+'<small>%</small>',cpu,'var(--violet)',cpu,1)
+    +detGauge('dg-ram','内存',fmtMB(s.ram_used)+' / '+fmtMB(s.ram_total),mem.toFixed(0)+'<small>%</small>',mem,'#0aa5c8',mem,0)
+    +detGauge('dg-disk','磁盘',fmtMB(s.disk_used)+' / '+fmtMB(s.disk_total),disk.toFixed(1)+'<small>%</small>',disk,'#d99a3a',disk,1)
     +'<div class="card det-gauge dg-net"><div class="dg-h"><span class="k">网络</span><span class="s">TCP '+num(s.tcp_conn)+' · UDP '+num(s.udp_conn)+'</span></div>'
-    +'<div class="dg-v net"><span class="up"><em>↑</em>'+fmtSpeed(s.net_out_speed)+'</span><span class="dn"><em>↓</em>'+fmtSpeed(s.net_in_speed)+'</span></div>'
+    +'<div class="dg-v net"><span class="up" data-speed="up" data-raw="'+num(s.net_out_speed)+'"><em>↑</em>'+fmtSpeed(s.net_out_speed)+'</span><span class="dn" data-speed="down" data-raw="'+num(s.net_in_speed)+'"><em>↓</em>'+fmtSpeed(s.net_in_speed)+'</span></div>'
     +'<canvas class="dg-spark" data-dgspark="dg-net"></canvas><div class="dg-thin"><i style="width:'+clamp(Math.log1p(num(s.net_in_speed)+num(s.net_out_speed))/Math.log1p(104857600)*100,0,100).toFixed(1)+'%;background:#0aa5c8"></i></div></div>'
     +'</div></div>'
     +'<div class="det-sec"><div class="det-sec-h"><div class="det-sec-t"><h2>负载曲线</h2><span class="en">HISTORY</span></div>'
@@ -769,9 +798,9 @@ function renderDetail(){
     +'</div></div>'
     +'<section class="card det-traffic"><div class="det-traffic-h"><h2>流量与配额</h2><span>节点本月计数 · 上下行较大值 '+(limit?fmtBytes(Math.max(num(s.net_rx_monthly),num(s.net_tx_monthly))):'')+'</span></div>'
     +'<div class="det-traffic-values'+(limit?'':' no-quota')+'">'
-    +'<div><span>累计上传</span><b>'+fmtBytes(s.net_tx_monthly)+'</b><div class="det-tmeter"><i style="width:'+clamp(num(s.net_tx_monthly)/tmax*100,0,100).toFixed(1)+'%"></i></div></div>'
-    +'<div><span>累计下载</span><b>'+fmtBytes(s.net_rx_monthly)+'</b><div class="det-tmeter"><i style="width:'+clamp(num(s.net_rx_monthly)/tmax*100,0,100).toFixed(1)+'%"></i></div></div>'
-    +'<div><span>累计双向</span><b>'+fmtBytes(used)+'</b><div class="det-tmeter"><i style="width:'+clamp(num(used)/tmax*100,0,100).toFixed(1)+'%"></i></div></div>'
+    +'<div><span>累计上传</span><b data-bytes="tx" data-raw="'+num(s.net_tx_monthly)+'">'+fmtBytes(s.net_tx_monthly)+'</b><div class="det-tmeter"><i style="width:'+clamp(num(s.net_tx_monthly)/tmax*100,0,100).toFixed(1)+'%"></i></div></div>'
+    +'<div><span>累计下载</span><b data-bytes="rx" data-raw="'+num(s.net_rx_monthly)+'">'+fmtBytes(s.net_rx_monthly)+'</b><div class="det-tmeter"><i style="width:'+clamp(num(s.net_rx_monthly)/tmax*100,0,100).toFixed(1)+'%"></i></div></div>'
+    +'<div><span>累计双向</span><b data-bytes="both" data-raw="'+num(used)+'">'+fmtBytes(used)+'</b><div class="det-tmeter"><i style="width:'+clamp(num(used)/tmax*100,0,100).toFixed(1)+'%"></i></div></div>'
     +(limit?'<div><span>配额</span><b>'+fmtBytes(limit)+'</b></div>':'')
     +'</div>'
     +(limit?'<div class="det-quota"><i style="width:'+clamp(used/limit*100,0,100).toFixed(1)+'%"></i></div><p class="det-note">已用 '+(used/limit*100).toFixed(1)+'% · 剩余 '+fmtBytes(Math.max(0,limit-used))+'</p>'
@@ -780,7 +809,7 @@ function renderDetail(){
     +'<div class="det-sec"><div class="det-sec-h"><div class="det-sec-t"><h2>链路稳定性</h2><span class="en">PROBE MATRIX</span></div><span class="det-sec-sub">延迟与丢包</span></div>'
     +'<div class="card det-matrix">'+detMatrix(s)+'</div>'
     +'<div class="chart-legend"><span><i style="background:#0aa5c8"></i>稳定</span><span><i style="background:#d99a3a"></i>抖动 / 轻微丢包</span><span><i style="background:#c25269"></i>丢包 ≥ 5%</span><span><i style="background:#c9cbe4"></i>无数据</span><span>柱高 = 相对延迟</span></div></div>';
-  $('#view').innerHTML=html;drawCharts();
+  $('#view').innerHTML=html;markAnimIn('detail:'+s.id+':'+hours);drawCharts();animateNums();startChartTicker();
 }
 function detMatrix(s){
   const rows=carriers().map(c=>{
@@ -797,9 +826,9 @@ function detMatrix(s){
     const maxP=Math.max(1,...buckets.map(b=>b.p.length?b.p.reduce((a,x)=>a+x,0)/b.p.length:0));
     let bars='';
     for(let i=0;i<48;i++){const b=buckets[i];
-      if(!b.p.length){bars+='<i class="segbar none" style="height:5px"></i>';continue;}
+      if(!b.p.length){bars+='<i class="segbar none" style="height:5px;--d:'+i+'"></i>';continue;}
       const bp=b.p.reduce((a,x)=>a+x,0)/b.p.length,bl=b.l.length?b.l.reduce((a,x)=>a+x,0)/b.l.length:0;
-      bars+='<i class="segbar '+(bl>=5?'bad':bl>0?'warn':'')+'" style="height:'+Math.max(4,bp/maxP*30).toFixed(0)+'px"></i>';}
+      bars+='<i class="segbar '+(bl>=5?'bad':bl>0?'warn':'')+'" style="height:'+Math.max(4,bp/maxP*30).toFixed(0)+'px;--d:'+i+'"></i>';}
     return '<div class="det-mrow"><span class="det-mname">'+esc(c[1])+'</span>'
       +'<span class="det-mnum">'+(mean!=null?mean.toFixed(mean<100?1:0)+' ms':'超时')+'</span>'
       +'<span class="det-mnum '+(loss!=null&&loss>=5?'loss-red':loss>0?'loss-amber':'')+'">'+(loss!=null?loss.toFixed(2)+'%':'—')+'</span>'
@@ -838,6 +867,9 @@ function drawSpark(canvas,pts,color,max){
   ctx.strokeStyle=color;ctx.lineWidth=1.4;ctx.stroke();
   ctx.lineTo(X(pts[pts.length-1]),h-4);ctx.lineTo(X(pts[0]),h-4);ctx.closePath();
   ctx.globalAlpha=.13;ctx.fillStyle=color;ctx.fill();ctx.globalAlpha=1;
+  const lp=pts[pts.length-1],ph=motionOK()?(Math.sin(Date.now()/280)+1)/2:0;
+  ctx.globalAlpha=.25+.35*ph;ctx.fillStyle=color;ctx.beginPath();ctx.arc(X(lp),Y(lp),3+2.5*ph,0,Math.PI*2);ctx.fill();ctx.globalAlpha=1;
+  ctx.beginPath();ctx.arc(X(lp),Y(lp),2,0,Math.PI*2);ctx.fill();
 }
 function drawLine(canvas,series,opts){
   if(!canvas)return;opts=opts||{};
@@ -856,7 +888,7 @@ function drawLine(canvas,series,opts){
   for(const s of series){const pts=(s.points||[]).slice().sort((a,b)=>a.t-b.t);if(!pts.length)continue;
     ctx.strokeStyle=s.color;ctx.lineWidth=1.7;ctx.lineJoin='round';ctx.beginPath();
     pts.forEach((p,i)=>i?ctx.lineTo(X(p.t),Y(p.v)):ctx.moveTo(X(p.t),Y(p.v)));ctx.stroke();
-    const last=pts[pts.length-1];ctx.fillStyle=s.color;ctx.beginPath();ctx.arc(X(last.t),Y(last.v),2.6,0,Math.PI*2);ctx.fill();}
+    const last=pts[pts.length-1],ph=motionOK()?(Math.sin(Date.now()/280)+1)/2:0;ctx.globalAlpha=.2+.3*ph;ctx.fillStyle=s.color;ctx.beginPath();ctx.arc(X(last.t),Y(last.v),4+3*ph,0,Math.PI*2);ctx.fill();ctx.globalAlpha=1;ctx.beginPath();ctx.arc(X(last.t),Y(last.v),2.6,0,Math.PI*2);ctx.fill();}
 }
 
 /* ---------- data loading / router ---------- */
@@ -928,7 +960,7 @@ addEventListener('resize',()=>{if(route.name==='detail'&&detail)drawCharts();if(
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change',apply);
   apply();
   let motion=localStorage.getItem('obs-motion')!=='off';
-  function applyMotion(){document.body.classList.toggle('motion',motion);$('#motionBtn').classList.toggle('on',motion);}
+  function applyMotion(){motionOn=motion;document.body.classList.toggle('motion',motion);$('#motionBtn').classList.toggle('on',motion);if(!motion)$('#view').classList.remove('anim-in');}
   $('#motionBtn').addEventListener('click',()=>{motion=!motion;localStorage.setItem('obs-motion',motion?'on':'off');applyMotion();});
   applyMotion();
 })();

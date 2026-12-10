@@ -1112,3 +1112,44 @@ html[data-theme="dark"] .det-scene-chip{background:rgba(13,16,32,.72)}
   .dg-v{font-size:23px}.dg-v.net{font-size:13.5px}
   .det-gauge{padding:11px 12px}
 }
+
+/* ---------- v11.2 motion (own implementation): scene breathing, pulses, entrance ---------- */
+@keyframes obsBreathe{from{background-size:103% auto;background-position:center 40%}to{background-size:108% auto;background-position:center 46%}}
+@keyframes obsSweep{from{transform:translateX(-130%) skewX(-14deg)}to{transform:translateX(240%) skewX(-14deg)}}
+@keyframes obsChipPulse{0%,100%{box-shadow:0 0 0 0 rgba(10,165,200,.45)}50%{box-shadow:0 0 0 6px rgba(10,165,200,0)}}
+@keyframes obsBob{0%,100%{transform:translateX(-50%) translateY(0)}50%{transform:translateX(-50%) translateY(-5px)}}
+@keyframes obsRise{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+@keyframes obsSegGrow{from{transform:scaleY(.08);opacity:.25}to{transform:scaleY(1);opacity:1}}
+@keyframes obsDotPulse{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.45;transform:scale(.78)}}
+@keyframes obsScreenGlow{0%,100%{box-shadow:inset 0 0 0 2px var(--cyan),0 0 8px rgba(10,165,200,.25)}50%{box-shadow:inset 0 0 0 2px var(--cyan),0 0 18px rgba(10,165,200,.55)}}
+@keyframes obsDust{from{background-position:0 0,60px 40px}to{background-position:0 -120px,60px -80px}}
+body.motion .det-scene{overflow:hidden;animation:obsBreathe 7s ease-in-out infinite alternate}
+body.motion .det-scene::after,body.motion .scene::after{content:"";position:absolute;inset:0;pointer-events:none;
+  background:linear-gradient(100deg,transparent 42%,rgba(255,255,255,.14) 50%,transparent 58%);width:45%;
+  animation:obsSweep 9s ease-in-out infinite}
+.scene{position:relative;overflow:hidden}
+body.motion .scene::before{content:"";position:absolute;inset:0;pointer-events:none;z-index:1;
+  background-image:radial-gradient(rgba(255,255,255,.5) 1px,transparent 1.6px),radial-gradient(rgba(160,225,245,.45) 1px,transparent 1.6px);
+  background-size:120px 120px,170px 170px;animation:obsDust 14s linear infinite}
+body.motion .det-scene-chip.on{animation:obsChipPulse 2.2s ease-in-out infinite}
+body.motion .scene-bubble{animation:obsBob 3.6s ease-in-out infinite}
+body.motion .desk-hot.sel .screen-label{animation:obsScreenGlow 2.6s ease-in-out infinite}
+body.motion .room-dots i,body.motion .sq-dot,body.motion .signal.on i{animation:obsDotPulse 2.4s ease-in-out infinite}
+body.motion .dg-thin i,body.motion .det-tmeter i,body.motion .det-quota i{transition:width .7s cubic-bezier(.22,1,.36,1)}
+#view.anim-in .det-spec,#view.anim-in .det-home,#view.anim-in .det-gauge,#view.anim-in .det-chart,
+#view.anim-in .det-traffic,#view.anim-in .det-matrix,#view.anim-in .scene-panel,
+#view.anim-in .room-card,#view.anim-in .duty-block{animation:obsRise .55s cubic-bezier(.22,1,.36,1) both}
+#view.anim-in .det-home{animation-delay:.06s}#view.anim-in .det-gauge:nth-child(2){animation-delay:.1s}
+#view.anim-in .det-gauge:nth-child(3){animation-delay:.16s}#view.anim-in .det-gauge:nth-child(4){animation-delay:.22s}
+#view.anim-in .det-chart{animation-delay:.12s}#view.anim-in .det-traffic{animation-delay:.18s}
+#view.anim-in .det-matrix{animation-delay:.24s}#view.anim-in .scene-panel{animation-delay:.05s}
+#view.anim-in .segbar{transform-origin:bottom;animation:obsSegGrow .5s cubic-bezier(.22,1,.36,1) both;animation-delay:calc(var(--d,0)*12ms)}
+@media (prefers-reduced-motion:reduce){
+  body.motion .det-scene,body.motion .det-scene::after,body.motion .scene::before,body.motion .scene::after,
+  body.motion .det-scene-chip.on,body.motion .scene-bubble,body.motion .desk-hot.sel .screen-label,
+  body.motion .room-dots i,body.motion .sq-dot,body.motion .signal.on i,
+  #view.anim-in .det-spec,#view.anim-in .det-home,#view.anim-in .det-gauge,#view.anim-in .det-chart,
+  #view.anim-in .det-traffic,#view.anim-in .det-matrix,#view.anim-in .scene-panel,
+  #view.anim-in .room-card,#view.anim-in .duty-block,#view.anim-in .segbar{animation:none!important}
+  body.motion .dg-thin i,body.motion .det-tmeter i,body.motion .det-quota i{transition:none}
+}
