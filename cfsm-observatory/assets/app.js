@@ -699,15 +699,15 @@ async function changeRange(h){
   catch(e){hours=prev;if(e.status===401)rangeNote='查看该范围需要登录管理后台';}
   if(route.name==='detail'&&detail)renderDetail();
 }
-function detCell(k,v){return '<div class="det-spec-cell"><span>'+k+'</span><b title="'+esc(v)+'">'+esc(v)+'</b></div>';}
+function detCell(k,v){return '<div class="det-spec-cell" data-k="'+k+'"><span>'+k+'</span><b title="'+esc(v)+'">'+esc(v)+'</b></div>';}
 function detGauge(cls,k,sub,vHTML,p,color){
   return '<div class="card det-gauge '+cls+'"><div class="dg-h"><span class="k">'+k+'</span><span class="s" title="'+esc(sub)+'">'+esc(sub)+'</span></div>'
-    +'<div class="dg-v">'+vHTML+'</div><div class="dg-thin"><i style="width:'+clamp(p,0,100).toFixed(1)+'%;background:'+color+'"></i></div></div>';
+    +'<div class="dg-v">'+vHTML+'</div><canvas class="dg-spark" data-dgspark="'+cls+'"></canvas><div class="dg-thin"><i style="width:'+clamp(p,0,100).toFixed(1)+'%;background:'+color+'"></i></div></div>';
 }
 function renderDetail(){
   const s=detail,on=isOnline(s),exp=expireDays(s),limit=limitBytes(s);
   const cpu=clamp(num(s.cpu),0,100),mem=pct(s.ram_used,s.ram_total),disk=pct(s.disk_used,s.disk_total);
-  const used=trafficUsed(s),region=String(s.region||'').toUpperCase();
+  const used=trafficUsed(s),tmax=Math.max(1,num(s.net_tx_monthly),num(s.net_rx_monthly),used),region=String(s.region||'').toUpperCase();
   const reported=s.last_updated?new Date(num(s.last_updated)<1e12?num(s.last_updated)*1000:num(s.last_updated)):null;
   const repTxt=reported&&isFinite(reported)?String(reported.getHours()).padStart(2,'0')+':'+String(reported.getMinutes()).padStart(2,'0')+':'+String(reported.getSeconds()).padStart(2,'0'):'—';
   const expDate=s.expire_date?String(s.expire_date).slice(0,10):'';
@@ -747,7 +747,7 @@ function renderDetail(){
     +'<div class="card det-spec">'+spec+'</div>'
     +'<div class="det-home-row"><div class="card det-home">'
     +'<div class="det-home-h"><b>'+esc(s.name||s.id)+' · 值班员的家</b><span>'+st[1]+' · 家里的东西都对应这台服务器的真实数据</span></div>'
-    +'<div class="det-scene" role="img" aria-label="节点的家"></div>'
+    +'<div class="det-scene" role="img" aria-label="节点的家"><span class="det-scene-chip '+(on?'on':'off')+'">'+(on?'● 在家值班':'● 离线休息')+' · '+st[1]+'</span></div>'
     +'<ul class="det-legend">'+legend+'</ul></div>'
     +'<div class="det-gauges">'
     +detGauge('dg-cpu','处理器',(s.cpu_cores?s.cpu_cores+' 核':'')+(s.load_avg?' · 负载 '+s.load_avg:''),cpu.toFixed(1)+'<small>%</small>',cpu,'var(--violet)')
@@ -755,7 +755,7 @@ function renderDetail(){
     +detGauge('dg-disk','磁盘',fmtMB(s.disk_used)+' / '+fmtMB(s.disk_total),disk.toFixed(1)+'<small>%</small>',disk,'#d99a3a')
     +'<div class="card det-gauge dg-net"><div class="dg-h"><span class="k">网络</span><span class="s">TCP '+num(s.tcp_conn)+' · UDP '+num(s.udp_conn)+'</span></div>'
     +'<div class="dg-v net"><span class="up"><em>↑</em>'+fmtSpeed(s.net_out_speed)+'</span><span class="dn"><em>↓</em>'+fmtSpeed(s.net_in_speed)+'</span></div>'
-    +'<div class="dg-thin"><i style="width:'+clamp(Math.log1p(num(s.net_in_speed)+num(s.net_out_speed))/Math.log1p(104857600)*100,0,100).toFixed(1)+'%;background:#0aa5c8"></i></div></div>'
+    +'<canvas class="dg-spark" data-dgspark="dg-net"></canvas><div class="dg-thin"><i style="width:'+clamp(Math.log1p(num(s.net_in_speed)+num(s.net_out_speed))/Math.log1p(104857600)*100,0,100).toFixed(1)+'%;background:#0aa5c8"></i></div></div>'
     +'</div></div>'
     +'<div class="det-sec"><div class="det-sec-h"><div class="det-sec-t"><h2>负载曲线</h2><span class="en">HISTORY</span></div>'
     +'<span class="seg">'+RANGES.map(r=>'<button class="'+(r.hours===hours?'on':'')+'" data-hours="'+r.hours+'">'+r.label+'</button>').join('')+'</span></div>'
@@ -769,9 +769,9 @@ function renderDetail(){
     +'</div></div>'
     +'<section class="card det-traffic"><div class="det-traffic-h"><h2>流量与配额</h2><span>节点本月计数 · 上下行较大值 '+(limit?fmtBytes(Math.max(num(s.net_rx_monthly),num(s.net_tx_monthly))):'')+'</span></div>'
     +'<div class="det-traffic-values'+(limit?'':' no-quota')+'">'
-    +'<div><span>累计上传</span><b>'+fmtBytes(s.net_tx_monthly)+'</b></div>'
-    +'<div><span>累计下载</span><b>'+fmtBytes(s.net_rx_monthly)+'</b></div>'
-    +'<div><span>累计双向</span><b>'+fmtBytes(used)+'</b></div>'
+    +'<div><span>累计上传</span><b>'+fmtBytes(s.net_tx_monthly)+'</b><div class="det-tmeter"><i style="width:'+clamp(num(s.net_tx_monthly)/tmax*100,0,100).toFixed(1)+'%"></i></div></div>'
+    +'<div><span>累计下载</span><b>'+fmtBytes(s.net_rx_monthly)+'</b><div class="det-tmeter"><i style="width:'+clamp(num(s.net_rx_monthly)/tmax*100,0,100).toFixed(1)+'%"></i></div></div>'
+    +'<div><span>累计双向</span><b>'+fmtBytes(used)+'</b><div class="det-tmeter"><i style="width:'+clamp(num(used)/tmax*100,0,100).toFixed(1)+'%"></i></div></div>'
     +(limit?'<div><span>配额</span><b>'+fmtBytes(limit)+'</b></div>':'')
     +'</div>'
     +(limit?'<div class="det-quota"><i style="width:'+clamp(used/limit*100,0,100).toFixed(1)+'%"></i></div><p class="det-note">已用 '+(used/limit*100).toFixed(1)+'% · 剩余 '+fmtBytes(Math.max(0,limit-used))+'</p>'
@@ -816,9 +816,28 @@ function drawCharts(){
   drawLine($('#chartNet'),[{color:'#0aa5c8',points:points('net_in_speed')},{color:'#6a48f5',points:points('net_out_speed')}],{fmt:fmtBytes});
   drawLine($('#chartDisk'),[{color:'#d99a3a',points:history.filter(r=>num(r.disk_total)>0).map(r=>({t:num(r.timestamp),v:pct(r.disk_used,r.disk_total)}))}],{max:100,fmt:v=>v.toFixed(0)+'%'});
   drawLine($('#chartConn'),[{color:'#1a9d7a',points:points('tcp_conn')},{color:'#d99a3a',points:points('udp_conn')}],{fmt:v=>v.toFixed(0)});
+  document.querySelectorAll('[data-dgspark]').forEach(cv=>{
+    const k=cv.getAttribute('data-dgspark');
+    if(k==='dg-cpu')drawSpark(cv,points('cpu',r=>clamp(num(r.cpu),0,100)),'#6a48f5',100);
+    else if(k==='dg-ram')drawSpark(cv,history.filter(r=>num(r.ram_total)>0).map(r=>({t:num(r.timestamp),v:pct(r.ram_used,r.ram_total)})),'#0aa5c8',100);
+    else if(k==='dg-disk')drawSpark(cv,history.filter(r=>num(r.disk_total)>0).map(r=>({t:num(r.timestamp),v:pct(r.disk_used,r.disk_total)})),'#d99a3a',100);
+    else drawSpark(cv,points('net_in_speed',r=>num(r.net_in_speed)+num(r.net_out_speed)),'#0aa5c8');
+  });
   const cfg=config||{};
   const carriers=[['ct',cfg.custom_ct_name||'电信','#0aa5c8'],['cu',cfg.custom_cu_name||'联通','#1a9d7a'],['cm',cfg.custom_cm_name||'移动','#d99a3a'],['bd',cfg.custom_bd_name||'Google','#6a48f5']];
   drawLine($('#chartPing'),carriers.map(c=>({color:c[2],points:points('ping_'+c[0])})).filter(s=>s.points.length),{fmt:v=>v.toFixed(0)+'ms'});
+}
+function drawSpark(canvas,pts,color,max){
+  if(!canvas)return;const dpr=window.devicePixelRatio||1,w=canvas.clientWidth||canvas.parentElement.clientWidth||200,h=26;
+  canvas.width=w*dpr;canvas.height=h*dpr;const ctx=canvas.getContext('2d');ctx.scale(dpr,dpr);
+  ctx.strokeStyle='rgba(148,184,255,.18)';ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(0,h-4.5);ctx.lineTo(w,h-4.5);ctx.stroke();
+  if(!pts||pts.length<2)return;
+  const mx=max||Math.max(1,...pts.map(p=>p.v)),t0=pts[0].t,t1=Math.max(t0+1,pts[pts.length-1].t);
+  const X=p=>(p.t-t0)/(t1-t0)*(w-2)+1,Y=p=>h-4-clamp(p.v/mx,0,1)*(h-9);
+  ctx.beginPath();pts.forEach((p,i)=>i?ctx.lineTo(X(p),Y(p)):ctx.moveTo(X(p),Y(p)));
+  ctx.strokeStyle=color;ctx.lineWidth=1.4;ctx.stroke();
+  ctx.lineTo(X(pts[pts.length-1]),h-4);ctx.lineTo(X(pts[0]),h-4);ctx.closePath();
+  ctx.globalAlpha=.13;ctx.fillStyle=color;ctx.fill();ctx.globalAlpha=1;
 }
 function drawLine(canvas,series,opts){
   if(!canvas)return;opts=opts||{};
