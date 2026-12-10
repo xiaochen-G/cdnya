@@ -804,3 +804,90 @@ body:not(.motion) .scene.poke-scene,body:not(.motion) .poke-heart{animation:none
   .traffic-tools #tsort{flex:0 1 46%}
   .bill-stats .stat.wide{padding:14px 17px}
 }
+
+/* ---------- v8 font scale: back to measured original sizes (v7 was one size too big) ---------- */
+body{font-size:14px;line-height:1.55}
+.brand-text strong{font-size:16px;letter-spacing:.08em}
+.brand-text small{font-size:7.5px}
+.mainnav a{font-size:13.5px}
+.toolbtn{font-size:12.5px}
+.page-head h1{font-size:24px;font-weight:600}
+.page-head .sub{font-size:13px}
+.sec-head h2{font-size:22px}
+.sec-head .en{font-size:11px}
+.hero-text .n{font-size:26px}
+.hero-text p{font-size:13px}
+.hero-text .k{font-size:11.5px}
+.stat{padding:15px 16px}
+.stat label{font-size:12.5px}
+.stat .v{font-size:28px}
+.stat .v small{font-size:13px}
+.stat .s{font-size:11.5px}
+.stat .speeds{font-size:14px}
+.watch-strip{font-size:13px}
+.announce{font-size:13.5px;padding:14px 18px}
+.pill{font-size:12.5px;padding:7px 15px}
+input[type="search"],select{font-size:12.5px;padding:10px 12px}
+.panel-head h3,.panel h3{font-size:17px}
+.head-note{font-size:12.5px}
+.panel-note{font-size:12px}
+.seg button,.seg-lg button{font-size:12.5px;padding:6px 13px}
+.code-box{font-size:11.5px}
+.node{padding:14px 15px}
+.node-name2{font-size:15px}
+.node-spec{font-size:11px}
+.node-status{font-size:11.5px}
+.plan-strip{font-size:12px}
+.health-num{font-size:22px}
+.mrow{font-size:11.5px}
+.rate-head,.rate-line{font-size:11.5px}
+.rate-total{font-size:11px}
+.carrier{font-size:11.5px}
+.carrier-wait{color:var(--faint);font-size:11px}
+.node-foot2{font-size:10.5px}
+.room-card .t{font-size:15px}
+.room-card .s{font-size:12px}
+.scene-head h3{font-size:16px}
+.scene-head span,.room-note{font-size:12px}
+.duty-block h3{font-size:16px}
+.ov-row{font-size:13px}
+.ov-row b{font-size:15px}
+.roster2{font-size:13px;padding:12px 0}
+.event{font-size:12px}
+.ach2{font-size:12px}
+.ach2 b{font-size:13.5px}
+.rank-head{font-size:14px}
+.rank-top{font-size:13px}
+.rank-sub{font-size:11px}
+table.tbl{font-size:12px}
+.tbl th{font-size:11px}
+.tbl .num{font-size:12px}
+.tbl .tname{font-size:13px}
+.map-legend{font-size:12px}
+.region-head{font-size:12.5px}
+.region-head b{font-size:15px}
+.region-nodes{font-size:12.5px}
+.cal2-col .mon{font-size:12px}
+.cal2-col .cnt,.cal2-col .yr{font-size:11px}
+.cal2-col .amt{font-size:11.5px}
+.comp-row{font-size:13px}
+.bill-top{font-size:14.5px}
+.bill-exp,.bill-sub{font-size:12.5px}
+.bill-month{font-size:13px}
+.detail-head h1{font-size:24px}
+.bill-table-wrap{display:none}
+@media(min-width:761px){
+  .bill-table-wrap{display:block;padding:4px 16px}
+  .bill-list{display:none}
+  .bill-table th:nth-child(3),.bill-table th:nth-child(4),.bill-table th:nth-child(5),
+  .bill-table td:nth-child(3),.bill-table td:nth-child(4),.bill-table td:nth-child(5){text-align:right}
+}
+@media(max-width:760px){
+  .brand-text strong{font-size:15px}
+  .mainnav a{font-size:13px;padding:11px 0}
+  .page-head h1{font-size:22px}
+  .hero-text .n{font-size:24px}
+  .stat .v{font-size:27px}
+  .panel-head h3,.panel h3{font-size:16px}
+  .sec-head h2{font-size:21px}
+}
