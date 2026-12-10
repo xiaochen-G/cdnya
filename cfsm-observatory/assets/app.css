@@ -969,3 +969,8 @@ html[data-theme="dark"] .plan-tag{background:rgba(255,255,255,.08)}
 .scene-bubble{transform:translateX(-50%);bottom:49%;white-space:nowrap}
 .chibi{pointer-events:none;opacity:0}
 @media(max-width:760px){.scene-bubble{bottom:49%}}
+
+/* ---------- v10.1 no scroll bounce: keep sizes, free scroll stays put ---------- */
+html,body{overscroll-behavior-x:none}
+.scene-scroll,.cal2,.matrix,.mainnav,.event-list{overscroll-behavior-x:none;scroll-snap-type:none;scroll-behavior:auto}
+.scene-scroll>*,.cal2>*,.matrix *{scroll-snap-align:none}

@@ -81,8 +81,15 @@ function connectWS(mode,ids){
 }
 function scheduleReconnect(ids){if(wsTimer||document.hidden||wsPaused)return;const delay=Math.min(1000*Math.pow(2,wsRetry++),30000);wsTimer=setTimeout(()=>{wsTimer=null;if(!document.hidden&&!wsPaused)connectWS(wsMode,ids);},delay);}
 function appendHistory(p,ts){const row=Object.assign({},detail||{},p);row.timestamp=num(ts)||Date.now();const last=history[history.length-1];if(last&&row.timestamp<=last.timestamp)return;history.push(row);const cut=Date.now()-hours*3600000;while(history.length>2&&history[0].timestamp<cut)history.shift();}
-let renderTimer=null;
-function scheduleRender(){if(renderTimer)return;renderTimer=setTimeout(()=>{renderTimer=null;renderRoute();},1000);}
+let renderTimer=null,lastScrollAt=0,scrollTouching=false;
+document.addEventListener('scroll',()=>{lastScrollAt=Date.now();},true);
+document.addEventListener('touchstart',e=>{if(e.target.closest&&e.target.closest('.scene-scroll,.cal2,.matrix,.mainnav,.event-list'))scrollTouching=true;},{passive:true});
+document.addEventListener('touchend',()=>{scrollTouching=false;lastScrollAt=Date.now();},{passive:true});
+document.addEventListener('touchcancel',()=>{scrollTouching=false;lastScrollAt=Date.now();},{passive:true});
+function scheduleRender(){if(renderTimer)return;renderTimer=setTimeout(()=>{renderTimer=null;
+  /* do not rebuild DOM mid-swipe/momentum: that killed the gesture and snapped scroll back */
+  if(scrollTouching||Date.now()-lastScrollAt<1600){scheduleRender();return;}
+  renderRoute();},1000);}
 document.addEventListener('visibilitychange',()=>{if(document.hidden){closeWS();setSignal('off');}else refresh();});
 $('#wsState').addEventListener('click',()=>{wsPaused=false;wsRetry=0;refresh();});
 function refresh(){if(route.name==='detail'&&route.id)loadDetail(route.id,true);else loadData(true);}
@@ -772,7 +779,13 @@ function renderRoute(){
   document.querySelectorAll('#mainNav a').forEach(a=>a.classList.toggle('on',a.getAttribute('data-nav')===route.name));
   if(route.name==='detail'){if(detail)renderDetail();return;}
   if(!byId.size)return;
+  /* preserve every scroller position across live re-renders (was resetting to 0 = auto bounce-back) */
+  const sels=['#sceneScroll','.cal2','.matrix','.mainnav','.event-list'];
+  const saved=sels.map(sel=>{const el=document.querySelector(sel);return el?{sel,left:el.scrollLeft,top:el.scrollTop}:null;}).filter(Boolean);
+  const winY=window.scrollY;
   ({home:renderHome,duty:renderDuty,traffic:renderTraffic,stability:renderStability,worldmap:renderWorldmap,billing:renderBilling}[route.name]||renderHome)();
+  saved.forEach(o=>{const el=document.querySelector(o.sel);if(el){el.scrollLeft=o.left;el.scrollTop=o.top;}});
+  if(window.scrollY!==winY)window.scrollTo(0,winY);
 }
 function router(){
   closeWS();
