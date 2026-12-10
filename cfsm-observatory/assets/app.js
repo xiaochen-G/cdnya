@@ -308,23 +308,27 @@ function renderDuty(){
       +'<div class="s">'+on+'/'+items.length+' 在岗 · '+roomSize(items.length)+'</div>'
       +'<div class="room-dots">'+items.map(s=>'<i style="background:'+dutyState(s)[2]+'"></i>').join('')+'</div></button>';
   }).join('')+'</div>';
-  const desks=Math.max(room.length,room.length+(room.length-onRoom.length?0:1));
+  const desks=room.length;
   const sel=room.find(s=>String(s.id)===String(dutySel))||room[0];
-  const MON=[[30.8,33.0,37.9,44.3],[40.0,32.6,47.5,44.5],[49.9,32.2,58.0,44.9],[61.3,31.8,70.6,45.4],[74.6,31.2,85.1,46.0],[89.3,30.6,99.6,46.6]];
-  const seg=Math.max(1,Math.ceil(desks/6));
+  const selIdx=Math.max(0,room.indexOf(sel));
+  /* v10 scene segment: 4 seated operators; [hotL,hotT,hotR,hotB, scrL,scrT,scrR,scrB, operatorCenterX] in segment % */
+  const MON=[[5.2,44,24.5,96,10.2,45.4,23.0,64.2,12.3],[28.8,44,48.2,96,34.3,45.4,47.1,64.2,38.2],[52.5,44,71.2,96,57.0,45.4,69.8,64.2,62.0],[78.5,44,96.5,96,81.0,45.4,93.7,64.2,88.2]];
+  const seg=Math.max(1,Math.ceil(desks/4));
   const stWord={idle:'摸鱼',work:'工作中',busy:'忙碌',alert:'告警',off:'离线'};
   let deskHTML='';
   for(let i=0;i<desks;i++){
-    const m=MON[i%6],sg=Math.floor(i/6);
-    const pos='left:'+((sg+m[0]/100)/seg*100).toFixed(3)+'%;top:'+m[1]+'%;width:'+((m[2]-m[0])/100/seg*100).toFixed(3)+'%;height:'+(m[3]-m[1])+'%';
+    const m=MON[i%4],sg=Math.floor(i/4);
+    const pos='left:'+((sg+m[0]/100)/seg*100).toFixed(3)+'%;top:'+m[1]+'%;width:'+((m[2]-m[0])/100/seg*100).toFixed(3)+'%;height:'+(m[3]-m[1])+'%'
+      +';--sl:'+((m[4]-m[0])/(m[2]-m[0])*100).toFixed(2)+'%;--st:'+((m[5]-m[1])/(m[3]-m[1])*100).toFixed(2)+'%;--sw:'+((m[6]-m[4])/(m[2]-m[0])*100).toFixed(2)+'%;--sh:'+((m[7]-m[5])/(m[3]-m[1])*100).toFixed(2)+'%';
     const s=room[i];
     if(!s){deskHTML+='<span class="desk-hot" style="'+pos+'"><span class="screen-label empty">空位</span></span>';continue;}
     const st=dutyState(s);
     deskHTML+='<button class="desk-hot'+(st[0]==='off'?' off':'')+(sel&&String(s.id)===String(sel.id)?' sel':'')+'" type="button" data-duty-member="'+esc(s.id)+'" style="'+pos+'" aria-label="'+esc(s.name||s.id)+'"><span class="screen-label"><span class="sl-top"><span class="sl-name">'+esc(s.name||s.id)+'</span><span class="sl-st">'+stWord[st[0]]+'</span></span><span class="sl-num">CPU '+(isOnline(s)?num(s.cpu).toFixed(0):'—')+'%　RAM '+(isOnline(s)?pct(s.ram_used,s.ram_total).toFixed(0):'—')+'%</span></span></button>';
   }
   html+='<div class="card scene-panel"><div class="scene-head"><h3>'+esc(dutyGroup)+'</h3><span>'+roomSize(room.length)+' · '+desks+' 工位 · '+onRoom.length+'/'+room.length+' 在岗 · 空位 '+(desks-onRoom.length)+'</span></div>'
-    +'<div class="scene-scroll" id="sceneScroll"><div class="scene" id="dutyScene" style="--seg:'+seg+'">'+deskHTML+'<div class="scene-bubble" id="sceneBubble">'+(onRoom.length===room.length&&room.length?'全员在岗。':onRoom.length+' 位在岗。')+'</div>'
-    +'<button class="chibi" id="chibiBtn" type="button" aria-label="戳戳值班员" title="戳戳 TA"></button></div></div>'
+    +'<div class="scene-scroll" id="sceneScroll"><div class="scene" id="dutyScene" style="--seg:'+seg+'">'+deskHTML
+    +'<div class="scene-bubble" id="sceneBubble" data-heart="'+(((Math.floor(selIdx/4)+MON[selIdx%4][8]/100)/seg*100).toFixed(3))+'" style="left:'+(((Math.floor(selIdx/4)+(MON[selIdx%4][8]+7)/100)/seg*100).toFixed(3))+'%">'+(onRoom.length===room.length&&room.length?'全员在岗。':onRoom.length+' 位在岗。')+'</div>'
+    +'<button class="chibi" id="chibiBtn" type="button" tabindex="-1" aria-hidden="true" title="戳戳 TA"></button></div></div>'
     +'<p class="room-note">左右滑动看整间屋子。点一位值班员查看节点；再点一下可以戳戳 TA。互动只是装饰，不会影响服务器。</p></div>';
   const states={};room.forEach(s=>{const st=dutyState(s);states[st[1]]=(states[st[1]]||0)+1;});
   html+='<div class="card panel duty-block"><h3>本房间 <span class="en-r">OVERVIEW</span></h3>'
@@ -393,7 +397,7 @@ function renderDuty(){
     const scene=$('#dutyScene');
     if(scene){scene.classList.remove('poke-scene');void scene.offsetWidth;scene.classList.add('poke-scene');
       const heart=document.createElement('span');heart.className='poke-heart';heart.textContent='♥';
-      heart.style.left='calc(33%/var(--seg,1))';heart.style.top='54%';scene.appendChild(heart);
+      heart.style.left=(bubble.getAttribute('data-heart')||'12')+'%';heart.style.top='54%';scene.appendChild(heart);
       setTimeout(()=>heart.remove(),1050);}
   });
   document.querySelectorAll('[data-duty-member]').forEach(el=>el.addEventListener('click',()=>{
