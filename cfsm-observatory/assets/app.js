@@ -123,7 +123,7 @@ function spark(id,key,base,color){
   const vals=samples.length>1?samples:[base,base];
   const max=Math.max(1,...vals);
   const pts=vals.map((v,i)=>(i*(150/Math.max(1,vals.length-1))).toFixed(1)+','+(20-(2+v/max*16)).toFixed(1));
-  return '<svg class="spark" viewBox="0 0 150 22" preserveAspectRatio="none"><polyline points="'+pts.join(' ')+'" fill="none" stroke="'+color+'" stroke-width="3.5"/></svg>';
+  return '<svg class="spark" viewBox="0 0 150 22" preserveAspectRatio="none"><polyline points="'+pts.join(' ')+'" fill="none" stroke="'+color+'" stroke-width="2"/></svg>';
 }function cycleLabel(s){const c=String(s.billing_cycle||'month').toLowerCase();if(c.includes('3')&&c.includes('year'))return '三年付';if(c.includes('year')||c==='annual'||c==='yr')return '年付';if(c.includes('quarter'))return '季付';return '月付';}
 function cycleMonths(s){const c=String(s.billing_cycle||'month').toLowerCase();if(c.includes('3')&&c.includes('year'))return 36;if(c.includes('year')||c==='annual')return 12;if(c.includes('quarter'))return 3;return 1;}
 function cycleDays(s){const c=String(s.billing_cycle||'month').toLowerCase();if(c.includes('3')&&c.includes('year'))return 1095;if(c.includes('year')||c==='annual')return 365;if(c.includes('quarter'))return 92;return 30;}
@@ -145,6 +145,7 @@ function carrierRows(s){
     return '<div class="carrier"><span class="cn">'+esc(c[1])+'</span><span class="cp'+(ping==null?' timeout':'')+'">'+pingTxt+'</span><span class="cl">'+(ping!=null?(loss||0).toFixed(1)+'%':'100%')+'</span>'+(ping!=null?(squares?'<span class="sqs">'+squares+'</span>':'<span class="carrier-wait">等待任务信息</span>'):'<span class="timeout-line"></span>')+'</div>';
   }).join('');
 }
+function healthTicks(){let t='';for(let i=0;i<36;i++){const a=i/36*Math.PI*2,r1=i%3?37:35.5,r2=40;t+='<line x1="'+(42+Math.cos(a)*r1).toFixed(1)+'" y1="'+(42+Math.sin(a)*r1).toFixed(1)+'" x2="'+(42+Math.cos(a)*r2).toFixed(1)+'" y2="'+(42+Math.sin(a)*r2).toFixed(1)+'" stroke="var(--cyan)" stroke-width="1.4" opacity=".55"/>';}return t;}
 function nodeHTML(s){
   const on=isOnline(s),cpu=clamp(num(s.cpu),0,100),mem=pct(s.ram_used,s.ram_total),disk=pct(s.disk_used,s.disk_total);
   const exp=expireDays(s),score=healthScore(s),limit=limitBytes(s);
@@ -161,7 +162,7 @@ function nodeHTML(s){
     +'<div class="node-title">'+(s.region?'<span class="code-box">'+esc(String(s.region).toUpperCase())+'</span>':'')+'<span class="node-name2">'+esc(s.name||s.id)+'</span>'+(groupOf(s)==='未分组'?'':'<span class="group-box">'+esc(groupOf(s))+'</span>')+'<span class="go">↗</span></div>'
     +(spec?'<div class="node-spec">'+esc(spec)+'</div>':'')
     +'<div class="plan-strip">'+plan+'</div>'
-    +'<div class="health-row"><div class="health"><svg viewBox="0 0 84 84"><circle cx="42" cy="42" r="36" class="hr-bg"/><circle cx="42" cy="42" r="36" class="hr-fg" stroke-dasharray="'+(2*Math.PI*36).toFixed(1)+'" stroke-dashoffset="'+(2*Math.PI*36*(1-score/100)).toFixed(1)+'"/></svg><div class="health-num">'+score+'<small>健康</small></div></div>'
+    +'<div class="health-row"><div class="health"><svg viewBox="0 0 84 84">'+healthTicks()+'<g class="hr-rot"><circle cx="42" cy="42" r="31" class="hr-bg"/><circle cx="42" cy="42" r="31" class="hr-fg" stroke-dasharray="'+(2*Math.PI*31).toFixed(1)+'" stroke-dashoffset="'+(2*Math.PI*31*(1-score/100)).toFixed(1)+'"/></g></svg><div class="health-num">'+score+'<small>健康</small></div></div>'
     +'<div class="mrows">'
     +meterRow('CPU',cpu,cpu.toFixed(0)+'%',s.cpu_cores?esc(s.cpu_cores)+' 核':'')
     +meterRow('内存',mem,mem.toFixed(0)+'%',fmtMB(s.ram_total))
