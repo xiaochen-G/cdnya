@@ -1153,3 +1153,52 @@ body.motion .dg-thin i,body.motion .det-tmeter i,body.motion .det-quota i{transi
   #view.anim-in .room-card,#view.anim-in .duty-block,#view.anim-in .segbar{animation:none!important}
   body.motion .dg-thin i,body.motion .det-tmeter i,body.motion .det-quota i{transition:none}
 }
+
+/* ---------- v11.3 visible sprites (own SVG, clock-phased) ---------- */
+.sprite{overflow:visible;filter:drop-shadow(0 6px 8px rgba(20,16,60,.35))}
+.sp-skin{fill:#ffe3d0}.sp-leg{fill:#ffe3d0}.sp-shoe{fill:#3a3f66}.sp-collar{fill:#fff}
+.sp-bow{fill:#e56b9a}.sp-eyes ellipse{fill:#2b2b45}.sp-blush{fill:rgba(240,130,160,.55)}
+.sp-mouth{fill:none;stroke:#b05a72;stroke-width:2;stroke-linecap:round}
+.sp-shadow{fill:rgba(20,16,60,.28)}
+.sp-arm,.sp-leg,.sp-eyes{transform-box:fill-box}
+.walker-track{position:absolute;left:0;right:0;bottom:6px;height:168px;z-index:3;pointer-events:none}
+.walker{position:absolute;bottom:0;left:1%;width:104px;text-align:center}
+.walker .sprite{width:104px;height:135px}
+.walker-bubble{display:inline-block;background:#fff;color:#292a43;font-size:12.5px;line-height:1.35;
+  padding:5px 10px;border:1px solid var(--line2);border-radius:12px;white-space:nowrap;
+  box-shadow:0 4px 14px rgba(20,16,60,.18);margin-bottom:2px}
+.det-sprite{position:absolute;right:3.5%;bottom:2%;height:76%;z-index:3;pointer-events:none;text-align:center}
+.det-sprite .sprite{height:calc(100% - 34px);width:auto}
+.det-bubble{font-size:12.5px}
+.det-live{position:absolute;left:10px;bottom:10px;z-index:3;padding:7px 11px;font-family:var(--fm);
+  font-size:12.5px;line-height:1.55;color:#bdf3ff;background:rgba(7,28,52,.72);
+  border:1px dashed rgba(127,227,242,.5);backdrop-filter:blur(4px)}
+.det-clock{display:block;color:#7fe3f2;font-size:11.5px}
+@keyframes spWalkX{from{left:1%}to{left:calc(100% - 118px)}}
+@keyframes spBob{0%,100%{transform:translateY(0)}50%{transform:translateY(-11px)}}
+@keyframes spLegL{0%,100%{transform:rotate(24deg)}50%{transform:rotate(-24deg)}}
+@keyframes spLegR{0%,100%{transform:rotate(-24deg)}50%{transform:rotate(24deg)}}
+@keyframes spWave{0%,55%,100%{transform:rotate(0)}65%{transform:rotate(-128deg)}75%{transform:rotate(-104deg)}85%{transform:rotate(-128deg)}95%{transform:rotate(-104deg)}}
+@keyframes spTypeL{0%,100%{transform:rotate(-38deg)}50%{transform:rotate(-58deg)}}
+@keyframes spTypeR{0%,100%{transform:rotate(58deg)}50%{transform:rotate(38deg)}}
+@keyframes spBlink{0%,91%,100%{transform:scaleY(1)}94%,97%{transform:scaleY(.08)}}
+@keyframes spBubble{0%,100%{transform:translateY(0) rotate(-1.5deg)}50%{transform:translateY(-6px) rotate(1.5deg)}}
+@keyframes spSleep{0%,100%{transform:translateY(0) rotate(-2deg)}50%{transform:translateY(4px) rotate(2deg)}}
+body.motion .walker{animation:spWalkX 18s ease-in-out infinite alternate;animation-delay:var(--ph18)}
+body.motion .walker .sprite{animation:spBob .5s ease-in-out infinite;animation-delay:var(--ph05)}
+body.motion .sprite.walking .leg-l{transform-origin:50% 0;animation:spLegL .5s ease-in-out infinite;animation-delay:var(--ph05)}
+body.motion .sprite.walking .leg-r{transform-origin:50% 0;animation:spLegR .5s ease-in-out infinite;animation-delay:var(--ph05)}
+body.motion .sprite.walking .arm-l{transform-origin:50% 8%;animation:spLegR .5s ease-in-out infinite;animation-delay:var(--ph05)}
+body.motion .sprite.walking .arm-r{transform-origin:50% 8%;animation:spWave 4s ease-in-out infinite;animation-delay:var(--ph4)}
+body.motion .det-sprite .sprite{animation:spBob 1.6s ease-in-out infinite;animation-delay:var(--ph16s)}
+body.motion .sprite.typing .arm-l{transform-origin:50% 8%;animation:spTypeL .36s ease-in-out infinite;animation-delay:var(--ph05)}
+body.motion .sprite.typing .arm-r{transform-origin:50% 8%;animation:spTypeR .36s ease-in-out infinite;animation-delay:var(--ph05)}
+body.motion .sprite.sleeping{animation:spSleep 3.2s ease-in-out infinite;animation-delay:var(--ph4)}
+body.motion .sp-eyes{transform-origin:50% 50%;animation:spBlink 4s linear infinite;animation-delay:var(--ph4)}
+body.motion .walker-bubble{animation:spBubble 2s ease-in-out infinite;animation-delay:var(--ph2)}
+@media(max-width:760px){.walker{width:84px}.walker .sprite{width:84px;height:109px}.walker-track{height:146px}
+  .det-sprite{height:70%}.det-live{font-size:11px;padding:5px 8px}}
+@media (prefers-reduced-motion:reduce){
+  body.motion .walker,body.motion .walker .sprite,body.motion .det-sprite .sprite,
+  body.motion .sp-arm,body.motion .sp-leg,body.motion .sp-eyes,body.motion .walker-bubble{animation:none!important}
+}

@@ -295,6 +295,36 @@ function renderHome(){
   $('#statusSel').addEventListener('change',e=>{statusFilter=e.target.value;renderHome();});
   $('#sortSel').addEventListener('change',e=>{sortBy=e.target.value;renderHome();});
 }
+
+/* ---------- v11.3 visible motion: own SVG sprites, clock-phased ----------
+   WS re-renders rebuild the DOM ~1s; negative animation-delay derived from
+   Date.now() keeps every animation phase continuous across re-renders. */
+function phaseStyle(){const t=Date.now()/1000;const d=p=>'-'+(t%p).toFixed(2)+'s';
+  return '--ph18:'+d(18)+';--ph16:'+d(16)+';--ph8:'+d(8)+';--ph4:'+d(4)+';--ph2:'+d(2)+';--ph16s:'+d(1.6)+';--ph1:'+d(1)+';--ph05:'+d(.5);}
+function spriteSVG(hair,dress,cls){
+  return '<svg class="sprite '+(cls||'')+'" viewBox="0 0 100 130" aria-hidden="true">'
+  +'<ellipse class="sp-shadow" cx="50" cy="124" rx="26" ry="5"/>'
+  +'<g class="sp-legs"><rect class="sp-leg leg-l" x="38" y="98" width="9" height="22" rx="4"/><rect class="sp-leg leg-r" x="53" y="98" width="9" height="22" rx="4"/>'
+  +'<ellipse class="sp-shoe" cx="41" cy="121" rx="8" ry="4"/><ellipse class="sp-shoe" cx="59" cy="121" rx="8" ry="4"/></g>'
+  +'<path class="sp-dress" fill="'+dress+'" d="M34 62 Q50 54 66 62 L74 102 Q50 110 26 102 Z"/>'
+  +'<path class="sp-collar" d="M42 60 Q50 67 58 60 L54 70 Q50 73 46 70 Z"/>'
+  +'<g class="sp-arm arm-l"><rect x="24" y="64" width="9" height="30" rx="4.5" fill="'+dress+'"/><circle cx="28" cy="96" r="5.5" class="sp-skin"/></g>'
+  +'<g class="sp-arm arm-r"><rect x="67" y="64" width="9" height="30" rx="4.5" fill="'+dress+'"/><circle cx="72" cy="96" r="5.5" class="sp-skin"/></g>'
+  +'<circle class="sp-skin" cx="50" cy="38" r="24"/>'
+  +'<path class="sp-hair" fill="'+hair+'" d="M24 42 Q20 8 50 8 Q80 8 76 42 L80 66 Q72 58 72 40 Q64 24 50 24 Q36 24 28 40 Q28 58 20 66 Z"/>'
+  +'<circle class="sp-bow" cx="70" cy="16" r="6"/><circle class="sp-bow" cx="80" cy="20" r="5"/>'
+  +'<g class="sp-eyes"><ellipse cx="41" cy="42" rx="3.2" ry="4.6"/><ellipse cx="59" cy="42" rx="3.2" ry="4.6"/>'
+  +'<circle cx="42.2" cy="40.4" r="1.2" fill="#fff"/><circle cx="60.2" cy="40.4" r="1.2" fill="#fff"/></g>'
+  +'<ellipse class="sp-blush" cx="33" cy="50" rx="4.6" ry="2.6"/><ellipse class="sp-blush" cx="67" cy="50" rx="4.6" ry="2.6"/>'
+  +'<path class="sp-mouth" d="M46 52 Q50 55.5 54 52"/></svg>';
+}
+function walkerHTML(){
+  const lines=['巡逻中，信号正常。','看看大家有没有摸鱼。','咖啡续杯时间到。','全员在岗，放心。','数据在跳，我在走。'];
+  const line=lines[Math.floor(Date.now()/4000)%lines.length];
+  return '<div class="walker-track" style="'+phaseStyle()+'"><div class="walker">'
+    +'<div class="walker-bubble">'+line+'</div>'+spriteSVG('#7b61ff','#0aa5c8','walking')+'</div></div>';
+}
+
 /* ---------- duty room / 值班室 ---------- */
 function dutyState(s){
   if(!isOnline(s))return['off','离线','#5b5f7a'];
@@ -334,8 +364,8 @@ function renderDuty(){
   }
   html+='<div class="card scene-panel"><div class="scene-head"><h3>'+esc(dutyGroup)+'</h3><span>'+roomSize(room.length)+' · '+desks+' 工位 · '+onRoom.length+'/'+room.length+' 在岗 · 空位 '+(desks-onRoom.length)+'</span></div>'
     +'<div class="scene-scroll" id="sceneScroll"><div class="scene" id="dutyScene" style="--seg:'+seg+'">'+deskHTML
-    +'<div class="scene-bubble" id="sceneBubble" data-heart="'+(((Math.floor(selIdx/4)+MON[selIdx%4][8]/100)/seg*100).toFixed(3))+'" style="left:'+(((Math.floor(selIdx/4)+(MON[selIdx%4][8]+7)/100)/seg*100).toFixed(3))+'%">'+(onRoom.length===room.length&&room.length?'全员在岗。':onRoom.length+' 位在岗。')+'</div>'
-    +'<button class="chibi" id="chibiBtn" type="button" tabindex="-1" aria-hidden="true" title="戳戳 TA"></button></div></div>'
+    +'<div class="scene-bubble" id="sceneBubble" data-heart="'+(((Math.floor(selIdx/4)+MON[selIdx%4][8]/100)/seg*100).toFixed(3))+'" style="left:'+(((Math.floor(selIdx/4)+(MON[selIdx%4][8]+7)/100)/seg*100).toFixed(3))+'%">'+(['全员在岗。',onRoom.length+' 位在岗。','信号常在。','值班中，别戳啦。'][Math.floor(Date.now()/4000)%4])+'</div>'
+    +walkerHTML()+'<button class="chibi" id="chibiBtn" type="button" tabindex="-1" aria-hidden="true" title="戳戳 TA"></button></div></div>'
     +'<p class="room-note">左右滑动看整间屋子。点一位值班员查看节点；再点一下可以戳戳 TA。互动只是装饰，不会影响服务器。</p></div>';
   const states={};room.forEach(s=>{const st=dutyState(s);states[st[1]]=(states[st[1]]||0)+1;});
   html+='<div class="card panel duty-block"><h3>本房间 <span class="en-r">OVERVIEW</span></h3>'
@@ -776,7 +806,9 @@ function renderDetail(){
     +'<div class="card det-spec">'+spec+'</div>'
     +'<div class="det-home-row"><div class="card det-home">'
     +'<div class="det-home-h"><b>'+esc(s.name||s.id)+' · 值班员的家</b><span>'+st[1]+' · 家里的东西都对应这台服务器的真实数据</span></div>'
-    +'<div class="det-scene" role="img" aria-label="节点的家"><span class="det-scene-chip '+(on?'on':'off')+'">'+(on?'● 在家值班':'● 离线休息')+' · '+st[1]+'</span></div>'
+    +'<div class="det-scene" role="img" aria-label="节点的家"><span class="det-scene-chip '+(on?'on':'off')+'">'+(on?'● 在家值班':'● 离线休息')+' · '+st[1]+'</span>'
+    +'<div class="det-live">CPU '+cpu.toFixed(1)+'% · 内存 '+mem.toFixed(0)+'%<br>↑ '+fmtSpeed(s.net_out_speed)+'　↓ '+fmtSpeed(s.net_in_speed)+'<span class="det-clock">'+repTxt+'</span></div>'
+    +'<div class="det-sprite" style="'+phaseStyle()+'"><div class="walker-bubble det-bubble">'+(on?['打字中…','信号正常。','盯着屏幕呢。','咖啡在手边。'][Math.floor(Date.now()/4000)%4]:'离线休息中…')+'</div>'+spriteSVG(on?'#e58bb1':'#8a8fa8',on?'#6a48f5':'#5b5f7a',on?'typing':'sleeping')+'</div></div>'
     +'<ul class="det-legend">'+legend+'</ul></div>'
     +'<div class="det-gauges">'
     +detGauge('dg-cpu','处理器',(s.cpu_cores?s.cpu_cores+' 核':'')+(s.load_avg?' · 负载 '+s.load_avg:''),cpu.toFixed(1)+'<small>%</small>',cpu,'var(--violet)',cpu,1)
@@ -840,11 +872,11 @@ function detMatrix(s){
 function chartCard(title,en,id,now,legend,cls){return '<div class="card panel chart det-chart '+(cls||'')+'"><div class="cc-h"><h3>'+title+'</h3><span class="en">'+en+'</span><span class="now">'+now+'</span></div><canvas class="chart chart-sm" id="'+id+'"></canvas>'+(legend||'')+'</div>';}
 function points(key,fn){return history.filter(r=>typeof r[key]==='number').map(r=>({t:num(r.timestamp),v:fn?fn(r):num(r[key])}));}
 function drawCharts(){
-  drawLine($('#chartCpu'),[{color:'#0aa5c8',points:points('cpu',r=>clamp(num(r.cpu),0,100))}],{max:100,fmt:v=>v.toFixed(0)+'%'});
-  drawLine($('#chartMem'),[{color:'#1a9d7a',points:history.filter(r=>num(r.ram_total)>0).map(r=>({t:num(r.timestamp),v:pct(r.ram_used,r.ram_total)}))}],{max:100,fmt:v=>v.toFixed(0)+'%'});
-  drawLine($('#chartNet'),[{color:'#0aa5c8',points:points('net_in_speed')},{color:'#6a48f5',points:points('net_out_speed')}],{fmt:fmtBytes});
-  drawLine($('#chartDisk'),[{color:'#d99a3a',points:history.filter(r=>num(r.disk_total)>0).map(r=>({t:num(r.timestamp),v:pct(r.disk_used,r.disk_total)}))}],{max:100,fmt:v=>v.toFixed(0)+'%'});
-  drawLine($('#chartConn'),[{color:'#1a9d7a',points:points('tcp_conn')},{color:'#d99a3a',points:points('udp_conn')}],{fmt:v=>v.toFixed(0)});
+  drawLine($('#chartCpu'),[{color:'#0aa5c8',points:points('cpu',r=>clamp(num(r.cpu),0,100))}],{max:100,live:1,fmt:v=>v.toFixed(0)+'%'});
+  drawLine($('#chartMem'),[{color:'#1a9d7a',points:history.filter(r=>num(r.ram_total)>0).map(r=>({t:num(r.timestamp),v:pct(r.ram_used,r.ram_total)}))}],{max:100,live:1,fmt:v=>v.toFixed(0)+'%'});
+  drawLine($('#chartNet'),[{color:'#0aa5c8',points:points('net_in_speed')},{color:'#6a48f5',points:points('net_out_speed')}],{live:1,fmt:fmtBytes});
+  drawLine($('#chartDisk'),[{color:'#d99a3a',points:history.filter(r=>num(r.disk_total)>0).map(r=>({t:num(r.timestamp),v:pct(r.disk_used,r.disk_total)}))}],{max:100,live:1,fmt:v=>v.toFixed(0)+'%'});
+  drawLine($('#chartConn'),[{color:'#1a9d7a',points:points('tcp_conn')},{color:'#d99a3a',points:points('udp_conn')}],{live:1,fmt:v=>v.toFixed(0)});
   document.querySelectorAll('[data-dgspark]').forEach(cv=>{
     const k=cv.getAttribute('data-dgspark');
     if(k==='dg-cpu')drawSpark(cv,points('cpu',r=>clamp(num(r.cpu),0,100)),'#6a48f5',100);
@@ -879,7 +911,7 @@ function drawLine(canvas,series,opts){
   const all=series.flatMap(s=>s.points||[]);
   ctx.font='11px sans-serif';
   if(!all.length){ctx.fillStyle='#7a7d99';ctx.textAlign='center';ctx.fillText('该时间范围内暂无数据',w/2,h/2);return;}
-  let tMin=Math.min(...all.map(p=>p.t)),tMax=Math.max(...all.map(p=>p.t));if(tMax-tMin<60000)tMax=tMin+60000;
+  let tMin=Math.min(...all.map(p=>p.t)),tMax=Math.max(...all.map(p=>p.t));if(opts.live){tMax=Math.max(Date.now(),tMax);tMin=tMax-hours*3600000;}if(tMax-tMin<60000)tMax=tMin+60000;
   let vMax=opts.max!=null?opts.max:Math.max(...all.map(p=>p.v))*1.15;if(!(vMax>0))vMax=1;
   const X=t=>padL+(t-tMin)/(tMax-tMin)*iw,Y=v=>padT+ih-clamp(v,0,vMax)/vMax*ih;
   ctx.strokeStyle='rgba(148,184,255,.13)';ctx.fillStyle='#7a7d99';ctx.lineWidth=1;
