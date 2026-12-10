@@ -296,34 +296,17 @@ function renderHome(){
   $('#sortSel').addEventListener('change',e=>{sortBy=e.target.value;renderHome();});
 }
 
-/* ---------- v11.3 visible motion: own SVG sprites, clock-phased ----------
+/* ---------- v11.4 detailed chibi sprites (own generated art), clock-phased ----------
    WS re-renders rebuild the DOM ~1s; negative animation-delay derived from
    Date.now() keeps every animation phase continuous across re-renders. */
 function phaseStyle(){const t=Date.now()/1000;const d=p=>'-'+(t%p).toFixed(2)+'s';
   return '--ph18:'+d(18)+';--ph16:'+d(16)+';--ph8:'+d(8)+';--ph4:'+d(4)+';--ph2:'+d(2)+';--ph16s:'+d(1.6)+';--ph1:'+d(1)+';--ph05:'+d(.5);}
-function spriteSVG(hair,dress,cls){
-  return '<svg class="sprite '+(cls||'')+'" viewBox="0 0 100 130" aria-hidden="true">'
-  +'<ellipse class="sp-shadow" cx="50" cy="124" rx="26" ry="5"/>'
-  +'<g class="sp-legs"><rect class="sp-leg leg-l" x="38" y="98" width="9" height="22" rx="4"/><rect class="sp-leg leg-r" x="53" y="98" width="9" height="22" rx="4"/>'
-  +'<ellipse class="sp-shoe" cx="41" cy="121" rx="8" ry="4"/><ellipse class="sp-shoe" cx="59" cy="121" rx="8" ry="4"/></g>'
-  +'<path class="sp-dress" fill="'+dress+'" d="M34 62 Q50 54 66 62 L74 102 Q50 110 26 102 Z"/>'
-  +'<path class="sp-collar" d="M42 60 Q50 67 58 60 L54 70 Q50 73 46 70 Z"/>'
-  +'<g class="sp-arm arm-l"><rect x="24" y="64" width="9" height="30" rx="4.5" fill="'+dress+'"/><circle cx="28" cy="96" r="5.5" class="sp-skin"/></g>'
-  +'<g class="sp-arm arm-r"><rect x="67" y="64" width="9" height="30" rx="4.5" fill="'+dress+'"/><circle cx="72" cy="96" r="5.5" class="sp-skin"/></g>'
-  +'<circle class="sp-skin" cx="50" cy="38" r="24"/>'
-  +'<path class="sp-hair" fill="'+hair+'" d="M24 42 Q20 8 50 8 Q80 8 76 42 L80 66 Q72 58 72 40 Q64 24 50 24 Q36 24 28 40 Q28 58 20 66 Z"/>'
-  +'<circle class="sp-bow" cx="70" cy="16" r="6"/><circle class="sp-bow" cx="80" cy="20" r="5"/>'
-  +'<g class="sp-eyes"><ellipse cx="41" cy="42" rx="3.2" ry="4.6"/><ellipse cx="59" cy="42" rx="3.2" ry="4.6"/>'
-  +'<circle cx="42.2" cy="40.4" r="1.2" fill="#fff"/><circle cx="60.2" cy="40.4" r="1.2" fill="#fff"/></g>'
-  +'<ellipse class="sp-blush" cx="33" cy="50" rx="4.6" ry="2.6"/><ellipse class="sp-blush" cx="67" cy="50" rx="4.6" ry="2.6"/>'
-  +'<path class="sp-mouth" d="M46 52 Q50 55.5 54 52"/></svg>';
+function chibiIdx(seed){let h=0;const s=String(seed);for(let i=0;i<s.length;i++)h=(h*31+s.charCodeAt(i))>>>0;return h%4+1;}
+function chibiHTML(seed,off){
+  return '<i class="chibi-img c'+chibiIdx(seed)+(off?' off':'')+'" aria-hidden="true"></i>';
 }
-function walkerHTML(){
-  const lines=['巡逻中，信号正常。','看看大家有没有摸鱼。','咖啡续杯时间到。','全员在岗，放心。','数据在跳，我在走。'];
-  const line=lines[Math.floor(Date.now()/4000)%lines.length];
-  return '<div class="walker-track" style="'+phaseStyle()+'"><div class="walker">'
-    +'<div class="walker-bubble">'+line+'</div>'+spriteSVG('#7b61ff','#0aa5c8','walking')+'</div></div>';
-}
+const CHIBI_LINES={idle:['摸会儿鱼，就一会儿。','出去转转。','咖啡续杯时间到。'],work:['信号正常。','盯着屏幕呢。','数据在跳。'],busy:['忙得冒汗…','负载有点高。'],alert:['告警！盯紧了。','CPU 冲高了！'],off:['离线休息中…','……zZ']};
+function chibiLine(st,i){const a=CHIBI_LINES[st]||CHIBI_LINES.work;return a[(Math.floor(Date.now()/4000)+i)%a.length];}
 
 /* ---------- duty room / 值班室 ---------- */
 function dutyState(s){
@@ -352,7 +335,8 @@ function renderDuty(){
   const MON=[[5.2,44,24.5,96,10.2,45.4,23.0,64.2,12.3],[28.8,44,48.2,96,34.3,45.4,47.1,64.2,38.2],[52.5,44,71.2,96,57.0,45.4,69.8,64.2,62.0],[78.5,44,96.5,96,81.0,45.4,93.7,64.2,88.2]];
   const seg=Math.max(1,Math.ceil(desks/4));
   const stWord={idle:'摸鱼',work:'工作中',busy:'忙碌',alert:'告警',off:'离线'};
-  let deskHTML='';
+  let deskHTML='',chibiLayer='';
+  const bubbleIdx=desks?Math.floor(Date.now()/4000)%desks:-1;
   for(let i=0;i<desks;i++){
     const m=MON[i%4],sg=Math.floor(i/4);
     const pos='left:'+((sg+m[0]/100)/seg*100).toFixed(3)+'%;top:'+m[1]+'%;width:'+((m[2]-m[0])/100/seg*100).toFixed(3)+'%;height:'+(m[3]-m[1])+'%'
@@ -360,12 +344,16 @@ function renderDuty(){
     const s=room[i];
     if(!s){deskHTML+='<span class="desk-hot" style="'+pos+'"><span class="screen-label empty">空位</span></span>';continue;}
     const st=dutyState(s);
+    const cx=((sg+m[8]/100)/seg*100).toFixed(3);
+    const showBubble=(i===bubbleIdx||(sel&&String(s.id)===String(sel.id)));
+    chibiLayer+='<div class="duty-chibi'+(sel&&String(s.id)===String(sel.id)?' sel':'')+'" style="left:'+cx+'%;--dly:-'+((Date.now()/1000+i*0.83)%3.2).toFixed(2)+'s">'
+      +(showBubble?'<div class="chibi-bubble">'+chibiLine(st[0],i)+'</div>':'')
+      +chibiHTML(s.id,st[0]==='off')+'</div>';
     deskHTML+='<button class="desk-hot'+(st[0]==='off'?' off':'')+(sel&&String(s.id)===String(sel.id)?' sel':'')+'" type="button" data-duty-member="'+esc(s.id)+'" style="'+pos+'" aria-label="'+esc(s.name||s.id)+'"><span class="screen-label"><span class="sl-top"><span class="sl-name">'+esc(s.name||s.id)+'</span><span class="sl-st">'+stWord[st[0]]+'</span></span><span class="sl-num">CPU '+(isOnline(s)?num(s.cpu).toFixed(0):'—')+'%　RAM '+(isOnline(s)?pct(s.ram_used,s.ram_total).toFixed(0):'—')+'%</span></span></button>';
   }
   html+='<div class="card scene-panel"><div class="scene-head"><h3>'+esc(dutyGroup)+'</h3><span>'+roomSize(room.length)+' · '+desks+' 工位 · '+onRoom.length+'/'+room.length+' 在岗 · 空位 '+(desks-onRoom.length)+'</span></div>'
-    +'<div class="scene-scroll" id="sceneScroll"><div class="scene" id="dutyScene" style="--seg:'+seg+'">'+deskHTML
-    +'<div class="scene-bubble" id="sceneBubble" data-heart="'+(((Math.floor(selIdx/4)+MON[selIdx%4][8]/100)/seg*100).toFixed(3))+'" style="left:'+(((Math.floor(selIdx/4)+(MON[selIdx%4][8]+7)/100)/seg*100).toFixed(3))+'%">'+(['全员在岗。',onRoom.length+' 位在岗。','信号常在。','值班中，别戳啦。'][Math.floor(Date.now()/4000)%4])+'</div>'
-    +walkerHTML()+'<button class="chibi" id="chibiBtn" type="button" tabindex="-1" aria-hidden="true" title="戳戳 TA"></button></div></div>'
+    +'<div class="scene-scroll" id="sceneScroll"><div class="scene" id="dutyScene" data-heart="'+(((Math.floor(selIdx/4)+MON[selIdx%4][8]/100)/seg*100).toFixed(3))+'" style="--seg:'+seg+'">'+deskHTML
+    +chibiLayer+'<button class="chibi" id="chibiBtn" type="button" tabindex="-1" aria-hidden="true" title="戳戳 TA"></button></div></div>'
     +'<p class="room-note">左右滑动看整间屋子。点一位值班员查看节点；再点一下可以戳戳 TA。互动只是装饰，不会影响服务器。</p></div>';
   const states={};room.forEach(s=>{const st=dutyState(s);states[st[1]]=(states[st[1]]||0)+1;});
   html+='<div class="card panel duty-block"><h3>本房间 <span class="en-r">OVERVIEW</span></h3>'
@@ -427,14 +415,14 @@ function renderDuty(){
       :'<div class="ach2"><b>？ ？ ？</b><span>'+a.cond+'</span><small>尚未发现</small></div>').join('')
     +'</div><p class="room-note">图鉴只保存在这台设备的浏览器里。</p></div>';
   $('#view').innerHTML=html;markAnimIn('duty:'+dutyGroup);
-  const chibi=$('#chibiBtn'),bubble=$('#sceneBubble');
+  const chibi=$('#chibiBtn'),bubble=document.querySelector('.duty-chibi.sel .chibi-bubble');
   if(chibi&&bubble)chibi.addEventListener('click',()=>{
     const lines=['嘿嘿，被戳到了。','信号正常，放心。','摸会儿鱼，就一会儿。','别戳啦，在值班呢。','今天也全员在岗哦。','咖啡刚泡好，要来一杯吗？'];
     bubble.textContent=lines[pokeCount%lines.length];pokeCount++;
     const scene=$('#dutyScene');
     if(scene){scene.classList.remove('poke-scene');void scene.offsetWidth;scene.classList.add('poke-scene');
       const heart=document.createElement('span');heart.className='poke-heart';heart.textContent='♥';
-      heart.style.left=(bubble.getAttribute('data-heart')||'12')+'%';heart.style.top='54%';scene.appendChild(heart);
+      heart.style.left=(scene.getAttribute('data-heart')||'12')+'%';heart.style.top='54%';scene.appendChild(heart);
       setTimeout(()=>heart.remove(),1050);}
   });
   document.querySelectorAll('[data-duty-member]').forEach(el=>el.addEventListener('click',()=>{
@@ -808,7 +796,7 @@ function renderDetail(){
     +'<div class="det-home-h"><b>'+esc(s.name||s.id)+' · 值班员的家</b><span>'+st[1]+' · 家里的东西都对应这台服务器的真实数据</span></div>'
     +'<div class="det-scene" role="img" aria-label="节点的家"><span class="det-scene-chip '+(on?'on':'off')+'">'+(on?'● 在家值班':'● 离线休息')+' · '+st[1]+'</span>'
     +'<div class="det-live">CPU '+cpu.toFixed(1)+'% · 内存 '+mem.toFixed(0)+'%<br>↑ '+fmtSpeed(s.net_out_speed)+'　↓ '+fmtSpeed(s.net_in_speed)+'<span class="det-clock">'+repTxt+'</span></div>'
-    +'<div class="det-sprite" style="'+phaseStyle()+'"><div class="walker-bubble det-bubble">'+(on?['打字中…','信号正常。','盯着屏幕呢。','咖啡在手边。'][Math.floor(Date.now()/4000)%4]:'离线休息中…')+'</div>'+spriteSVG(on?'#e58bb1':'#8a8fa8',on?'#6a48f5':'#5b5f7a',on?'typing':'sleeping')+'</div></div>'
+    +'<div class="det-chibi" style="--dly:-'+((Date.now()/1000)%3.2).toFixed(2)+'s"><div class="chibi-bubble det-bubble">'+(on?['打字中…','信号正常。','盯着屏幕呢。','咖啡在手边。'][Math.floor(Date.now()/4000)%4]:'离线休息中…')+'</div>'+chibiHTML(s.id,!on)+'</div></div>'
     +'<ul class="det-legend">'+legend+'</ul></div>'
     +'<div class="det-gauges">'
     +detGauge('dg-cpu','处理器',(s.cpu_cores?s.cpu_cores+' 核':'')+(s.load_avg?' · 负载 '+s.load_avg:''),cpu.toFixed(1)+'<small>%</small>',cpu,'var(--violet)',cpu,1)
