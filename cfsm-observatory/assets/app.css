@@ -891,3 +891,11 @@ table.tbl{font-size:12px}
   .panel-head h3,.panel h3{font-size:16px}
   .sec-head h2{font-size:21px}
 }
+
+/* v8.1 audit fixes */
+.panel-head .head-note{text-align:left;margin-left:0;flex:1 1 auto}
+.region-head-note{text-align:right;margin-left:auto}
+.node-name2{font-family:var(--fd);font-weight:600}
+.quota-bar{width:72px}
+.traffic-table td.num .quota-bar{margin-left:0}
+.bill-table th:nth-child(n+3),.bill-table td:nth-child(n+3){text-align:right}

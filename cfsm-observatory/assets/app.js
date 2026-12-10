@@ -88,7 +88,7 @@ $('#wsState').addEventListener('click',()=>{wsPaused=false;wsRetry=0;refresh();}
 function refresh(){if(route.name==='detail'&&route.id)loadDetail(route.id,true);else loadData(true);}
 
 /* ---------- derived ---------- */
-function watchList(all){return all.filter(s=>{if(!isOnline(s))return true;if(num(s.cpu)>=90)return true;if(pct(s.ram_used,s.ram_total)>=90||pct(s.disk_used,s.disk_total)>=90)return true;const d=expireDays(s);return d!=null&&d<=14;});}
+function watchList(all){return all.filter(s=>{if(!isOnline(s))return true;if(num(s.cpu)>=90)return true;if(pct(s.ram_used,s.ram_total)>=90||pct(s.disk_used,s.disk_total)>=90)return true;const d=expireDays(s);return d!=null&&d<=30;});}
 function monthlyFee(all){let total=0,other=false;for(const s of all){const p=Number(s.price);if(!isFinite(p)||p<=0)continue;const cur=String(s.currency||'¥').trim();if(cur&&cur!=='¥'){other=true;continue;}const cycle=String(s.billing_cycle||'month').toLowerCase();if(cycle==='year')total+=p/12;else if(cycle==='month'||cycle==='')total+=p;}return{total,other};}
 function bar(p){const v=clamp(p,0,100);return '<div class="bar"><i class="'+(v>=90?'bad':v>=75?'warn':'')+'" style="width:'+v.toFixed(1)+'%"></i></div>';}
 function meter(label,p,sub){return '<div class="meter"><label><span>'+label+'</span><b>'+p.toFixed(1)+'%</b></label>'+bar(p)+(sub?'<div class="sub">'+esc(sub)+'</div>':'')+'</div>';}
@@ -124,7 +124,8 @@ function spark(id,key,base,color){
   const max=Math.max(1,...vals);
   const pts=vals.map((v,i)=>(i*(150/Math.max(1,vals.length-1))).toFixed(1)+','+(20-(2+v/max*16)).toFixed(1));
   return '<svg class="spark" viewBox="0 0 150 22" preserveAspectRatio="none"><polyline points="'+pts.join(' ')+'" fill="none" stroke="'+color+'" stroke-width="3.5"/></svg>';
-}function cycleLabel(s){const c=String(s.billing_cycle||'month').toLowerCase();if(c.includes('year')||c==='annual'||c==='yr')return '年付';if(c.includes('quarter'))return '季付';if(c.includes('3')&&c.includes('year'))return '三年付';return '月付';}
+}function cycleLabel(s){const c=String(s.billing_cycle||'month').toLowerCase();if(c.includes('3')&&c.includes('year'))return '三年付';if(c.includes('year')||c==='annual'||c==='yr')return '年付';if(c.includes('quarter'))return '季付';return '月付';}
+function cycleMonths(s){const c=String(s.billing_cycle||'month').toLowerCase();if(c.includes('3')&&c.includes('year'))return 36;if(c.includes('year')||c==='annual')return 12;if(c.includes('quarter'))return 3;return 1;}
 function cycleDays(s){const c=String(s.billing_cycle||'month').toLowerCase();if(c.includes('3')&&c.includes('year'))return 1095;if(c.includes('year')||c==='annual')return 365;if(c.includes('quarter'))return 92;return 30;}
 function priceText(s){if(!(Number(s.price)>0))return '';const p=Number(s.price);return esc(s.currency||'¥')+(Number.isInteger(p)?p:p.toFixed(2).replace(/0+$/,'').replace(/\.$/,''));}
 function carrierRows(s){
@@ -448,22 +449,25 @@ function drawTrend(canvas,all,hist,hours){
 /* ---------- stability / 链路 ---------- */
 function carriers(){const c=config||{};return [['ct',c.custom_ct_name||'电信'],['cu',c.custom_cu_name||'联通'],['cm',c.custom_cm_name||'移动'],['bd',c.custom_bd_name||'Google']];}
 function renderStability(){
-  const hist24=ensureHistories(24,()=>{if(route.name==='stability')renderStability();});
+  const stabHours={'6H':6,'24H':24,'3D':48,'7D':168}[stabRange]||24;
+  const hist24=ensureHistories(stabHours,()=>{if(route.name==='stability')renderStability();});
   const all=list(),cs=carriers();
   if(!cs.some(c=>c[0]===stabTarget))stabTarget=cs[0][0];
   const vals=all.map(s=>({s,ping:num(s['ping_'+stabTarget]),loss:num(s['loss_'+stabTarget])}));
   const withData=vals.filter(v=>v.ping>0);
-  const stable=withData.filter(v=>v.loss===0).length,jitter=withData.filter(v=>v.loss>0&&v.loss<5).length,lossy=withData.filter(v=>v.loss>=5).length;
-  const stablePct=withData.length?(stable/withData.length*100).toFixed(1):'0.0';
+  let segStable=0,segJitter=0,segLoss=0;
+  if(hist24)hist24.forEach(rows=>{cs.forEach(c=>{const now=Date.now(),t0=now-stabHours*3600000,bw=stabHours*3600000/48;const bk=Array.from({length:48},()=>[]);rows.forEach(r=>{const t=num(r.timestamp);if(t<t0)return;const lv=latVal(r['loss_'+c[0]]);if(lv!=null)bk[Math.min(47,Math.floor((t-t0)/bw))].push(lv);});bk.forEach(b=>{if(!b.length)return;const m=b.reduce((a,x)=>a+x,0)/b.length;if(m>=5)segLoss++;else if(m>0)segJitter++;else segStable++;});});});
+  const segTotal=segStable+segJitter+segLoss;
+  const stablePct=segTotal?(segStable/segTotal*100).toFixed(1):'0.0';
   let html=pageHead('链路稳定性','PROBE MATRIX','延迟与丢包');
-  html+='<div class="chip-row"><span class="chip">稳定 <b>'+stablePct+'%</b></span><span class="chip">抖动 <b>'+jitter+' 台</b></span><span class="chip">丢包 <b>'+lossy+' 台</b></span></div>';
+  html+='<div class="chip-row"><span class="chip">稳定 <b>'+stablePct+'%</b></span><span class="chip">抖动 <b>'+segJitter+' 段</b></span><span class="chip">丢包 <b>'+segLoss+' 段</b></span></div>';
   html+='<div class="sec-head"><h2>拨测矩阵</h2><span class="en">LATENCY / LOSS</span></div>';
   html+='<div class="card target-box">'+cs.map(c=>'<button class="target'+(stabTarget===c[0]?' on':'')+'" data-stab="'+c[0]+'">'+esc(c[1])+'</button>').join('')+'</div>';
     const maxPing=Math.max(1,...withData.map(v=>v.ping));
-  html+='<div class="card matrix stab-table"><table class="tbl"><thead><tr><th>节点</th><th>均值</th><th>最小 / 最大</th><th>丢包</th><th>地区</th><th>24 小时 · 48 段</th></tr></thead><tbody>'
+  html+='<div class="card matrix stab-table"><table class="tbl"><thead><tr><th>节点</th><th>均值</th><th>丢包</th><th>'+stabRange+' · 48 段</th></tr></thead><tbody>'
     +vals.map(v=>{
       const rows=hist24?hist24.get(v.s.id)||[]:[];
-      const now=Date.now(),t0=now-24*3600000,bw=24*3600000/48;
+      const now=Date.now(),t0=now-stabHours*3600000,bw=stabHours*3600000/48;
       const buckets=Array.from({length:48},()=>({p:[],l:[]}));
       rows.forEach(r=>{const t=num(r.timestamp);if(t<t0)return;const b=buckets[Math.min(47,Math.floor((t-t0)/bw))];const pv=latVal(r['ping_'+stabTarget]),lv=latVal(r['loss_'+stabTarget]);if(pv!=null)b.p.push(pv);if(lv!=null)b.l.push(lv);});
       const allP=buckets.flatMap(b=>b.p),allL=buckets.flatMap(b=>b.l);
@@ -481,9 +485,7 @@ function renderStability(){
       }
       return '<tr data-server="'+esc(v.s.id)+'"><td class="tname">'+(v.ping?'<span class="dot on"></span>':'')+esc(v.s.name||v.s.id)+'</td>'
         +'<td class="num">'+(mean?mean.toFixed(mean<100?1:0)+' ms':'--')+'</td>'
-        +'<td class="num">'+(mn!=null?mn.toFixed(0)+' / '+mx.toFixed(0):'--')+'</td>'
         +'<td class="num '+(lossMean>=5?'loss-red':lossMean>0?'loss-amber':'')+'">'+(mean?lossMean.toFixed(2)+'%':'--')+'</td>'
-        +'<td class="num">'+esc(String(v.s.region||'').toUpperCase()||'--')+'</td>'
         +'<td><div class="segbars">'+bars+'</div></td></tr>';
     }).join('')+'</tbody></table></div>';
   html+='<div class="chart-legend"><span><i style="background:#0aa5c8"></i>稳定</span><span><i style="background:#d99a3a"></i>抖动 / 轻微丢包</span><span><i style="background:#c25269"></i>丢包 ≥ 5%</span><span><i style="background:#c9cbe4"></i>无数据</span><span>柱高 = 相对延迟</span></div>';
@@ -493,14 +495,14 @@ function renderStability(){
   $('#view').innerHTML=html;
 }
 /* ---------- worldmap / 星图 ---------- */
-const REGION_XY={HK:[78,42],CN:[76,38],TW:[79,43],JP:[84,36],KR:[82,37],SG:[74,56],DE:[50,30],GB:[46,28],FR:[48,31],NL:[49,29],US:[18,36],CA:[16,26],AU:[86,72],IN:[68,46],RU:[66,24],BR:[32,66],ZA:[53,70],AE:[60,44],TR:[56,36],PL:[53,29],SE:[51,23],CH:[49,32],IT:[51,34],ES:[46,35],FI:[54,21],NO:[50,22],DK:[50,26],IE:[45,27],PT:[44,36],GR:[54,37],CZ:[52,30],AT:[51,32],BE:[48,29],NZ:[92,80],ID:[76,60],MY:[74,54],TH:[73,50],VN:[75,49],PH:[79,50],MX:[14,46],AR:[29,74],CL:[27,72],EG:[56,44],NG:[48,54],KE:[56,58],IL:[57,41],SA:[59,45],QA:[60,44],KZ:[64,30],UA:[56,29],RO:[54,32],HU:[53,31],BG:[54,34],HR:[52,33],SK:[53,30],LT:[54,25],LV:[54,24],EE:[54,23],IS:[40,20]};
+const REGION_XY={HK:[78,42],CN:[74,40],TW:[79,43],JP:[84,36],KR:[82,37],SG:[74,56],DE:[50,30],GB:[46,28],FR:[48,31],NL:[49,29],US:[14,38],CA:[16,26],AU:[86,72],IN:[68,46],RU:[66,24],BR:[32,66],ZA:[53,70],AE:[60,44],TR:[56,36],PL:[53,29],SE:[51,23],CH:[49,32],IT:[51,34],ES:[46,35],FI:[54,21],NO:[50,22],DK:[50,26],IE:[45,27],PT:[44,36],GR:[54,37],CZ:[52,30],AT:[51,32],BE:[48,29],NZ:[92,80],ID:[76,60],MY:[74,54],TH:[73,50],VN:[75,49],PH:[79,50],MX:[14,46],AR:[29,74],CL:[27,72],EG:[56,44],NG:[48,54],KE:[56,58],IL:[57,41],SA:[59,45],QA:[60,44],KZ:[64,30],UA:[56,29],RO:[54,32],HU:[53,31],BG:[54,34],HR:[52,33],SK:[53,30],LT:[54,25],LV:[54,24],EE:[54,23],IS:[40,20]};
 const REGION_NAME={HK:'香港',CN:'中国',TW:'台湾',JP:'日本',KR:'韩国',SG:'新加坡',DE:'德国',GB:'英国',FR:'法国',NL:'荷兰',US:'美国',CA:'加拿大',AU:'澳大利亚',IN:'印度',RU:'俄罗斯',BR:'巴西',ZA:'南非',AE:'阿联酋',TR:'土耳其',PL:'波兰',SE:'瑞典',CH:'瑞士',IT:'意大利',ES:'西班牙',FI:'芬兰',NO:'挪威',DK:'丹麦',IE:'爱尔兰',PT:'葡萄牙',GR:'希腊',CZ:'捷克',AT:'奥地利',BE:'比利时',NZ:'新西兰',ID:'印度尼西亚',MY:'马来西亚',TH:'泰国',VN:'越南',PH:'菲律宾',MX:'墨西哥',AR:'阿根廷',CL:'智利',EG:'埃及',NG:'尼日利亚',KE:'肯尼亚',IL:'以色列',SA:'沙特',QA:'卡塔尔',KZ:'哈萨克斯坦',UA:'乌克兰'};
 const WORLD_PATH='M28,118 L44,96 L70,78 L96,64 L128,52 L164,44 L204,40 L240,46 L268,58 L252,74 L268,88 L292,82 L312,96 L300,116 L318,128 L338,118 L352,134 L336,152 L318,146 L306,164 L288,158 L276,176 L258,168 L244,184 L228,178 L216,196 L202,190 L196,212 L182,238 L168,258 L158,240 L150,214 L132,196 L112,182 L92,168 L70,152 L48,138 Z M252,44 L292,34 L330,40 L344,58 L322,76 L288,78 L262,64 Z M168,258 L188,252 L206,264 L196,282 L176,278 Z M196,286 L226,268 L258,272 L286,292 L300,320 L286,348 L268,386 L248,424 L234,400 L224,362 L210,328 L196,306 Z M438,128 L448,104 L462,88 L478,96 L486,78 L504,66 L524,58 L544,64 L560,52 L580,60 L574,80 L556,88 L562,106 L546,118 L554,134 L538,148 L526,132 L512,146 L500,130 L486,142 L472,128 L458,140 L446,142 Z M430,96 L444,82 L454,94 L446,112 L432,110 Z M408,64 L428,54 L438,68 L420,80 Z M446,176 L478,160 L516,156 L552,166 L580,186 L590,214 L576,244 L560,284 L542,330 L522,368 L506,340 L490,300 L472,262 L454,226 L442,198 Z M566,300 L580,292 L586,314 L574,340 L562,322 Z M560,84 L620,58 L700,44 L780,42 L852,56 L906,84 L922,112 L896,128 L868,118 L850,138 L832,128 L818,152 L800,176 L786,160 L772,188 L758,220 L744,196 L728,224 L714,258 L700,230 L684,252 L668,286 L654,244 L636,218 L612,204 L592,222 L574,196 L560,164 L548,128 L552,102 Z M846,116 L868,96 L884,104 L872,128 L852,134 Z M792,196 L806,188 L814,204 L800,216 Z M716,282 L748,272 L776,280 L764,296 L728,296 Z M788,282 L824,274 L850,288 L828,304 L794,298 Z M776,330 L820,312 L866,318 L892,342 L878,372 L834,384 L792,376 L770,354 Z M906,382 L932,364 L944,380 L920,402 Z';
 function mapViewBox(pts,target){
   if(!pts.length)return '0 0 1000 430';
   let x0=1e9,x1=-1e9,y0=1e9,y1=-1e9;
   pts.concat([target]).forEach(p=>{x0=Math.min(x0,p.x);x1=Math.max(x1,p.x);y0=Math.min(y0,p.y);y1=Math.max(y1,p.y);});
-  const padX=Math.max(90,(x1-x0)*0.18),padY=Math.max(60,(y1-y0)*0.3);
+  const padX=Math.max(90,(x1-x0)*0.18);let padY=Math.max(60,(y1-y0)*0.3);const needH=(x1-x0+padX*2)/1.9;if((y1-y0)+padY*2<needH)padY=(needH-(y1-y0))/2;
   x0=Math.max(0,x0-padX);y0=Math.max(0,y0-padY);x1=Math.min(1000,x1+padX);y1=Math.min(430,y1+padY);
   return x0.toFixed(0)+' '+y0.toFixed(0)+' '+(x1-x0).toFixed(0)+' '+(y1-y0).toFixed(0);
 }
@@ -532,7 +534,7 @@ function renderWorldmap(){
     +'<div class="map-wrap2" id="mapWrap"><svg id="mapSvg" viewBox="'+mapViewBox(pts,target)+'" style="transform:scale('+mapZoom+')"><path d="'+WORLD_PATH+'" fill="rgba(164,151,255,.16)" stroke="rgba(164,151,255,.5)" stroke-width="1.5"/>'+arcs
     +'<rect x="'+(target.x-17)+'" y="'+(target.y-17)+'" width="34" height="34" transform="rotate(45 '+target.x+' '+target.y+')" fill="#6a48f5"/>'+dots+'</svg>'
     +'<div class="map-tools"><button data-map="in">+</button><button data-map="out">-</button><button data-map="reset">复位</button></div></div></div>';
-  html+='<div class="card panel block"><div class="panel-head"><h3>地区 <span class="violet-num">'+regions.length+'</span></h3><span class="head-note">三网中位 · 实时下行</span></div>'
+  html+='<div class="card panel block"><div class="panel-head"><h3>地区 <span class="violet-num">'+regions.length+'</span></h3><span class="head-note region-head-note">三网中位 · 实时下行</span></div>'
     +regions.map(r=>{
       const items=all.filter(s=>String(s.region||'').toUpperCase()===r[0]);
       const rp=items.flatMap(s=>carriers().slice(0,3).map(c=>num(s['ping_'+c[0]]))).filter(v=>v>0).sort((a,b)=>a-b);
@@ -551,7 +553,7 @@ function renderWorldmap(){
   }
 }
 /* ---------- billing / 账本 ---------- */
-function monthlyOfCur(s,cur){const p=Number(s.price);if(!isFinite(p)||p<=0)return 0;if(String(s.currency||'¥').trim()!==cur)return 0;return p/(cycleDays(s)/30);}
+function monthlyOfCur(s,cur){const p=Number(s.price);if(!isFinite(p)||p<=0)return 0;if(String(s.currency||'¥').trim()!==cur)return 0;return p/cycleMonths(s);}
 function monthlyOf(s){return monthlyOfCur(s,'¥');}
 function renderBilling(){
   const all=list();
@@ -600,7 +602,19 @@ function renderBilling(){
   html+='<div class="sec-head"><h2>账单明细</h2><span class="en">BILLING</span></div>'
     +'<div class="seg seg-lg">'+[['expire','按到期'],['monthly','按月均'],['region','按地区']].map(o=>'<button data-bill="'+o[0]+'" class="'+(billSort===o[0]?'on':'')+'">'+o[1]+'</button>').join('')+'</div>'
     +'<p class="panel-note" style="margin:16px 0">长期 '+longTerm+' 台 · 未定价 '+unpriced+' 台 · 不计入月均和续费日历</p>'
-    +'<div class="card bill-table-wrap"><table class="tbl bill-table"><thead><tr><th>节点</th><th>地区</th><th>到期</th><th>周期 / 价格</th><th>月均</th></tr></thead><tbody>'+rows.map(s=>{const d=expireDays(s),cur=String(s.currency||'¥').trim(),m=monthlyOfCur(s,cur);return '<tr data-server="'+esc(s.id)+'"><td class="tname"><span class="dot'+(isOnline(s)?' on':'')+'"></span>'+esc(s.name||s.id)+'</td>'+'<td>'+(s.region?'<span class="code-box">'+esc(String(s.region).toUpperCase())+'</span>':'—')+'</td>'+'<td class="num">'+(d==null?'长期':d<0?'已到期':d===0?'今天到期':'剩 '+d+' 天')+'</td>'+'<td class="num">'+(Number(s.price)>0?cycleLabel(s)+' · '+priceText(s):'未定价')+'</td>'+'<td class="num">'+(m?cur+m.toFixed(2)+' / 月':'—')+'</td></tr>';}).join('')+'</tbody></table></div>'+'<div class="card bill-list">'+rows.map(s=>{
+    +'<div class="card bill-table-wrap"><table class="tbl bill-table"><thead><tr><th>节点</th><th>周期 · 价格</th><th>月均</th><th>到期</th><th>本周期</th><th>剩余价值</th><th>每核月均</th></tr></thead><tbody>'
++rows.map(s=>{const d=expireDays(s),cur=String(s.currency||'¥').trim(),m=monthlyOfCur(s,cur);
+const expDate=d!=null?new Date(Date.now()+d*86400000):null;
+const usedPct=d!=null?clamp((1-d/cycleDays(s))*100,0,100):null;
+const remain=d!=null&&d>0&&m?m*d/30:0;
+return '<tr data-server="'+esc(s.id)+'"><td class="tname"><span class="dot'+(isOnline(s)?' on':'')+'"></span>'+esc(s.name||s.id)+(s.region?' <span class="code-box">'+esc(String(s.region).toUpperCase())+'</span>':'')+'</td>'
++'<td class="num">'+(Number(s.price)>0?cycleLabel(s)+' · '+priceText(s):'未定价')+'</td>'
++'<td class="num">'+(m?cur+m.toFixed(2):'—')+'</td>'
++'<td class="num">'+(expDate?expDate.getFullYear()+'-'+String(expDate.getMonth()+1).padStart(2,'0')+'-'+String(expDate.getDate()).padStart(2,'0')+' · '+(d<0?'已到期':d===0?'今天到期':'剩 '+d+' 天'):'长期 / 无到期日')+'</td>'
++'<td class="num">'+(usedPct!=null?'本周期已用 '+usedPct.toFixed(0)+'%':'—')+'</td>'
++'<td class="num">'+(remain?cur+remain.toFixed(2)+' · '+d+' / '+cycleDays(s)+' 天':'—')+'</td>'
++'<td class="num">'+(m&&num(s.cpu_cores)?cur+(m/num(s.cpu_cores)).toFixed(2)+' / 核 · 月':'—')+'</td></tr>';}).join('')
++'</tbody></table></div>'+'<div class="card bill-list">'+rows.map(s=>{
       const d=expireDays(s),cur=String(s.currency||'¥').trim(),m=monthlyOfCur(s,cur);
       const usedPct=d!=null?clamp((1-d/cycleDays(s))*100,0,100):0;
       return '<div class="bill-row" data-server="'+esc(s.id)+'"><div class="bill-top"><span class="dot'+(isOnline(s)?' on':'')+'"></span><b>'+esc(s.name||s.id)+'</b>'
