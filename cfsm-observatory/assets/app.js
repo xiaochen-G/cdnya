@@ -699,36 +699,116 @@ async function changeRange(h){
   catch(e){hours=prev;if(e.status===401)rangeNote='查看该范围需要登录管理后台';}
   if(route.name==='detail'&&detail)renderDetail();
 }
-function detailStat(label,value,sub){return '<div class="stat"><label>'+label+'</label><div class="v" style="font-size:21px">'+value+'</div><div class="s">'+sub+'</div></div>';}
+function detCell(k,v){return '<div class="det-spec-cell"><span>'+k+'</span><b title="'+esc(v)+'">'+esc(v)+'</b></div>';}
+function detGauge(cls,k,sub,vHTML,p,color){
+  return '<div class="card det-gauge '+cls+'"><div class="dg-h"><span class="k">'+k+'</span><span class="s" title="'+esc(sub)+'">'+esc(sub)+'</span></div>'
+    +'<div class="dg-v">'+vHTML+'</div><div class="dg-thin"><i style="width:'+clamp(p,0,100).toFixed(1)+'%;background:'+color+'"></i></div></div>';
+}
 function renderDetail(){
   const s=detail,on=isOnline(s),exp=expireDays(s),limit=limitBytes(s);
-  const used=num(s.net_rx_monthly)+num(s.net_tx_monthly);
-  let html=pageHead('负载曲线','HISTORY','')+'<a class="back" href="#/">← 返回总览</a>'
-    +'<div class="detail-head"><h1>'+flagHTML(s.region)+esc(s.name||s.id)+'</h1><span class="status'+(on?' on':'')+'">● '+(on?'在线':'离线')+'</span>'
-    +(s.region?'<span class="region">'+esc(s.region)+'</span>':'')+'</div>'
-    +'<p class="detail-sub">'+esc([groupOf(s),s.os,s.arch,s.cpu_info,s.cpu_cores?s.cpu_cores+' 核':'',s.kernel_version].filter(Boolean).join(' · '))+'</p>'
-    +'<div class="detail-stats">'
-    +detailStat('CPU',clamp(num(s.cpu),0,100).toFixed(1)+'%', '负载 '+esc(s.load_avg||'—'))
-    +detailStat('内存',pct(s.ram_used,s.ram_total).toFixed(1)+'%',fmtMB(s.ram_used)+' / '+fmtMB(s.ram_total))
-    +detailStat('磁盘',pct(s.disk_used,s.disk_total).toFixed(1)+'%',fmtMB(s.disk_used)+' / '+fmtMB(s.disk_total))
-    +detailStat('实时速率','↓ '+fmtSpeed(s.net_in_speed),'↑ '+fmtSpeed(s.net_out_speed))
-    +detailStat('本月流量',fmtBytes(used),'↓ '+fmtBytes(s.net_rx_monthly)+' · ↑ '+fmtBytes(s.net_tx_monthly)+(limit?' · 限额 '+fmtBytes(limit):''))
-    +detailStat('连接 / 进程',(num(s.tcp_conn)+num(s.udp_conn))+' 连接','TCP '+num(s.tcp_conn)+' · UDP '+num(s.udp_conn)+' · 进程 '+num(s.processes))
-    +detailStat('运行时间',on?fmtUptime(s.boot_time):'离线',s.agent_version?'探针 '+esc(s.agent_version):'')
-    +detailStat('费用到期',exp==null?'—':exp<0?'已到期':'余 '+exp+' 天',esc(s.expire_date||''))
-    +'</div>'
-    + '<div class="ranges"><span class="seg">'+RANGES.map(r=>'<button class="'+(r.hours===hours?'on':'')+'" data-hours="'+r.hours+'">'+r.label+'</button>').join('')+'</span></div>'
+  const cpu=clamp(num(s.cpu),0,100),mem=pct(s.ram_used,s.ram_total),disk=pct(s.disk_used,s.disk_total);
+  const used=trafficUsed(s),region=String(s.region||'').toUpperCase();
+  const reported=s.last_updated?new Date(num(s.last_updated)<1e12?num(s.last_updated)*1000:num(s.last_updated)):null;
+  const repTxt=reported&&isFinite(reported)?String(reported.getHours()).padStart(2,'0')+':'+String(reported.getMinutes()).padStart(2,'0')+':'+String(reported.getSeconds()).padStart(2,'0'):'—';
+  const expDate=s.expire_date?String(s.expire_date).slice(0,10):'';
+  const remainVal=(Number(s.price)>0&&exp!=null&&exp>0)?esc(s.currency||'¥')+(Number(s.price)*exp/cycleDays(s)).toFixed(2):'—';
+  const meta=[['OS',s.os],['CPU',(s.cpu_info||'')+(s.cpu_cores?' × '+s.cpu_cores:'')],['ARCH',s.arch],['VIRT',s.virt||s.virtualization],['KERNEL',s.kernel_version],['GPU',s.gpu]]
+    .filter(x=>x[1]).map(x=>'<span>'+x[0]+'<b>'+esc(x[1])+'</b></span>').join('');
+  const swap=(s.swap_used!=null||s.swap_total!=null)?fmtMB(s.swap_used)+' / '+fmtMB(s.swap_total):'—';
+  const spec=[
+    ['状态',on?'ONLINE':'OFFLINE'],['运行时长',on?fmtUptime(s.boot_time):'离线'],['负载',s.load_avg||'—'],
+    ['连接','TCP '+num(s.tcp_conn)+' · UDP '+num(s.udp_conn)],['进程',String(num(s.processes))],['交换',swap],
+    ['价格',Number(s.price)>0?priceText(s)+' / '+cycleLabel(s).replace('付',''):'未定价'],
+    ['到期',expDate?(expDate+(exp!=null?' · '+exp+' 天':'')):'长期'],['剩余价值',remainVal],['上报',repTxt]
+  ].map(x=>detCell(x[0],x[1])).join('');
+  const st=dutyState(s);
+  const hour=new Date().getHours(),day=hour>=6&&hour<19;
+  const carrierTxt=carriers().map(c=>{
+    const ping=latVal(s['ping_'+c[0]]),loss=latVal(s['loss_'+c[0]]);
+    if(s['ping_'+c[0]]===false)return '';
+    const cls=ping==null||(loss!=null&&loss>=5)?'hl-bad':(loss!=null&&loss>0)||ping>=200?'hl-warn':'hl-ok';
+    return '<span class="'+cls+'">'+esc(c[1])+' '+(ping==null?'超时 · 丢包 100.0%':ping.toFixed(1)+' ms'+(loss?' · 丢包 '+loss.toFixed(1)+'%':''))+'</span>';
+  }).join('')||'未配置拨测';
+  const legend=[
+    ['值班员',on?(cpu<5?'在沙发上吃零食':cpu>=75?'忙得冒汗':'在书桌前工作'):'离线，家里断电'],
+    ['显示器','CPU '+cpu.toFixed(1)+'% · 内存 '+mem.toFixed(0)+'% · 磁盘 '+disk.toFixed(1)+'% · ↑ '+fmtSpeed(s.net_out_speed)+' ↓ '+fmtSpeed(s.net_in_speed)],
+    ['网络面板',carrierTxt],
+    ['座机',cpu>=90?'领导来电，响个不停':'安静'],
+    ['电视',on&&cpu<5?'开着，空闲时才开':'关着，空闲时才开'],
+    ['盆栽','已运行 '+fmtUptime(s.boot_time)+'（重启后重新发芽）'],
+    ['零食柜',limit?('配额已用 '+(used/limit*100).toFixed(0)+'%'):'未设流量配额，零食常满'],
+    ['挂历',expDate?(expDate+' · 剩 '+exp+' 天'):'长期'],
+    ['窗外',day?'白天，按你的本地时间':'夜晚，按你的本地时间']
+  ].map(x=>'<li><span>'+x[0]+'</span><b>'+x[1]+'</b></li>').join('');
+  let html='<div class="det-ph"><a class="back" href="#/">返回总览</a>'
+    +'<div class="det-head"><h1>'+esc(s.name||s.id)+'</h1>'
+    +'<div class="det-sub">'+esc(groupOf(s))+(region?' · '+region:'')+' · 节点详情</div>'
+    +(meta?'<div class="det-meta">'+meta+'</div>':'')+'</div></div>'
+    +'<div class="card det-spec">'+spec+'</div>'
+    +'<div class="det-home-row"><div class="card det-home">'
+    +'<div class="det-home-h"><b>'+esc(s.name||s.id)+' · 值班员的家</b><span>'+st[1]+' · 家里的东西都对应这台服务器的真实数据</span></div>'
+    +'<div class="det-scene" role="img" aria-label="节点的家"></div>'
+    +'<ul class="det-legend">'+legend+'</ul></div>'
+    +'<div class="det-gauges">'
+    +detGauge('dg-cpu','处理器',(s.cpu_cores?s.cpu_cores+' 核':'')+(s.load_avg?' · 负载 '+s.load_avg:''),cpu.toFixed(1)+'<small>%</small>',cpu,'var(--violet)')
+    +detGauge('dg-ram','内存',fmtMB(s.ram_used)+' / '+fmtMB(s.ram_total),mem.toFixed(0)+'<small>%</small>',mem,'#0aa5c8')
+    +detGauge('dg-disk','磁盘',fmtMB(s.disk_used)+' / '+fmtMB(s.disk_total),disk.toFixed(1)+'<small>%</small>',disk,'#d99a3a')
+    +'<div class="card det-gauge dg-net"><div class="dg-h"><span class="k">网络</span><span class="s">TCP '+num(s.tcp_conn)+' · UDP '+num(s.udp_conn)+'</span></div>'
+    +'<div class="dg-v net"><span class="up"><em>↑</em>'+fmtSpeed(s.net_out_speed)+'</span><span class="dn"><em>↓</em>'+fmtSpeed(s.net_in_speed)+'</span></div>'
+    +'<div class="dg-thin"><i style="width:'+clamp(Math.log1p(num(s.net_in_speed)+num(s.net_out_speed))/Math.log1p(104857600)*100,0,100).toFixed(1)+'%;background:#0aa5c8"></i></div></div>'
+    +'</div></div>'
+    +'<div class="det-sec"><div class="det-sec-h"><div class="det-sec-t"><h2>负载曲线</h2><span class="en">HISTORY</span></div>'
+    +'<span class="seg">'+RANGES.map(r=>'<button class="'+(r.hours===hours?'on':'')+'" data-hours="'+r.hours+'">'+r.label+'</button>').join('')+'</span></div>'
     +(rangeNote?'<p class="detail-sub">'+esc(rangeNote)+'</p>':'')
     +'<div class="chart-grid">'
-    +chartCard('CPU','%','chartCpu')+chartCard('内存','%','chartMem')
-    +chartCard('网络速率','↓ 入站 · ↑ 出站','chartNet','<div class="legend"><span><i style="background:#0aa5c8"></i>入站</span><span><i style="background:#6a48f5"></i>出站</span></div>')
-    +chartCard('磁盘','%','chartDisk')
-    +chartCard('连接数','TCP / UDP','chartConn','<div class="legend"><span><i style="background:#1a9d7a"></i>TCP</span><span><i style="background:#d99a3a"></i>UDP</span></div>')
-    +chartCard('三网延迟','ms','chartPing')
-    +'</div>';
+    +chartCard('处理器','CPU %','chartCpu',cpu.toFixed(1)+'%')
+    +chartCard('内存','MEMORY %','chartMem',mem.toFixed(0)+'%')
+    +chartCard('磁盘','DISK %','chartDisk',disk.toFixed(1)+'%')
+    +chartCard('连接','TCP / UDP','chartConn','TCP '+num(s.tcp_conn)+' · UDP '+num(s.udp_conn),'<div class="legend"><span><i style="background:#1a9d7a"></i>TCP</span><span><i style="background:#d99a3a"></i>UDP</span></div>')
+    +chartCard('网络','THROUGHPUT','chartNet','↑ '+fmtSpeed(s.net_out_speed)+' ↓ '+fmtSpeed(s.net_in_speed),'<div class="legend"><span><i style="background:#6a48f5"></i>↑ 上行 OUT</span><span><i style="background:#0aa5c8"></i>↓ 下行 IN</span></div>','wide')
+    +'</div></div>'
+    +'<section class="card det-traffic"><div class="det-traffic-h"><h2>流量与配额</h2><span>节点本月计数 · 上下行较大值 '+(limit?fmtBytes(Math.max(num(s.net_rx_monthly),num(s.net_tx_monthly))):'')+'</span></div>'
+    +'<div class="det-traffic-values'+(limit?'':' no-quota')+'">'
+    +'<div><span>累计上传</span><b>'+fmtBytes(s.net_tx_monthly)+'</b></div>'
+    +'<div><span>累计下载</span><b>'+fmtBytes(s.net_rx_monthly)+'</b></div>'
+    +'<div><span>累计双向</span><b>'+fmtBytes(used)+'</b></div>'
+    +(limit?'<div><span>配额</span><b>'+fmtBytes(limit)+'</b></div>':'')
+    +'</div>'
+    +(limit?'<div class="det-quota"><i style="width:'+clamp(used/limit*100,0,100).toFixed(1)+'%"></i></div><p class="det-note">已用 '+(used/limit*100).toFixed(1)+'% · 剩余 '+fmtBytes(Math.max(0,limit-used))+'</p>'
+           :'<p class="det-note">未设配额：后台没有填写额度，这里只显示节点的累计计数，不推算服务商的月度重置或账单。</p>')
+    +'</section>'
+    +'<div class="det-sec"><div class="det-sec-h"><div class="det-sec-t"><h2>链路稳定性</h2><span class="en">PROBE MATRIX</span></div><span class="det-sec-sub">延迟与丢包</span></div>'
+    +'<div class="card det-matrix">'+detMatrix(s)+'</div>'
+    +'<div class="chart-legend"><span><i style="background:#0aa5c8"></i>稳定</span><span><i style="background:#d99a3a"></i>抖动 / 轻微丢包</span><span><i style="background:#c25269"></i>丢包 ≥ 5%</span><span><i style="background:#c9cbe4"></i>无数据</span><span>柱高 = 相对延迟</span></div></div>';
   $('#view').innerHTML=html;drawCharts();
 }
-function chartCard(title,sub,id,legend){return '<div class="card panel chart"><h3>'+title+'</h3><p>'+sub+'</p><canvas class="chart chart-sm" id="'+id+'"></canvas>'+(legend||'')+'</div>';}
+function detMatrix(s){
+  const rows=carriers().map(c=>{
+    if(s['ping_'+c[0]]===false)return '';
+    const now=Date.now(),t0=now-hours*3600000,bw=hours*3600000/48;
+    const buckets=Array.from({length:48},()=>({p:[],l:[]}));
+    history.forEach(r=>{const t=num(r.timestamp);if(t<t0)return;const b=buckets[Math.min(47,Math.floor((t-t0)/bw))];
+      const pv=latVal(r['ping_'+c[0]]),lv=latVal(r['loss_'+c[0]]);
+      if(pv!=null)b.p.push(pv);if(lv!=null)b.l.push(lv);});
+    const allP=buckets.flatMap(b=>b.p),allL=buckets.flatMap(b=>b.l);
+    const cur=latVal(s['ping_'+c[0]]);
+    const mean=allP.length?allP.reduce((a,x)=>a+x,0)/allP.length:cur;
+    const loss=allL.length?allL.reduce((a,x)=>a+x,0)/allL.length:latVal(s['loss_'+c[0]]);
+    const maxP=Math.max(1,...buckets.map(b=>b.p.length?b.p.reduce((a,x)=>a+x,0)/b.p.length:0));
+    let bars='';
+    for(let i=0;i<48;i++){const b=buckets[i];
+      if(!b.p.length){bars+='<i class="segbar none" style="height:5px"></i>';continue;}
+      const bp=b.p.reduce((a,x)=>a+x,0)/b.p.length,bl=b.l.length?b.l.reduce((a,x)=>a+x,0)/b.l.length:0;
+      bars+='<i class="segbar '+(bl>=5?'bad':bl>0?'warn':'')+'" style="height:'+Math.max(4,bp/maxP*30).toFixed(0)+'px"></i>';}
+    return '<div class="det-mrow"><span class="det-mname">'+esc(c[1])+'</span>'
+      +'<span class="det-mnum">'+(mean!=null?mean.toFixed(mean<100?1:0)+' ms':'超时')+'</span>'
+      +'<span class="det-mnum '+(loss!=null&&loss>=5?'loss-red':loss>0?'loss-amber':'')+'">'+(loss!=null?loss.toFixed(2)+'%':'—')+'</span>'
+      +'<div class="segbars">'+bars+'</div></div>';
+  }).join('');
+  return '<div class="det-mrow det-mhead"><span>拨测目标</span><span>均值</span><span>丢包</span><span>'+hours+'H · 48 段</span></div>'
+    +(rows||'<p class="det-note">未配置拨测</p>');
+}
+function chartCard(title,en,id,now,legend,cls){return '<div class="card panel chart det-chart '+(cls||'')+'"><div class="cc-h"><h3>'+title+'</h3><span class="en">'+en+'</span><span class="now">'+now+'</span></div><canvas class="chart chart-sm" id="'+id+'"></canvas>'+(legend||'')+'</div>';}
 function points(key,fn){return history.filter(r=>typeof r[key]==='number').map(r=>({t:num(r.timestamp),v:fn?fn(r):num(r[key])}));}
 function drawCharts(){
   drawLine($('#chartCpu'),[{color:'#0aa5c8',points:points('cpu',r=>clamp(num(r.cpu),0,100))}],{max:100,fmt:v=>v.toFixed(0)+'%'});
