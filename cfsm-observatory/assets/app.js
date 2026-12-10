@@ -73,7 +73,7 @@ function connectWS(mode,ids){
     let msg;try{msg=JSON.parse(ev.data);}catch(_){return;}
     if(msg.type==='ping'){try{sock.send(JSON.stringify({type:'pong',ts:Date.now()}));}catch(_){}return;}
     if(msg.type!=='batchUpdate'||!Array.isArray(msg.updates))return;
-    for(const u2 of msg.updates){if(!u2||!u2.serverId)continue;for(const s of u2.samples||[]){const p=Object.assign({},s.data||s.payload||s.metrics||{});p.id=u2.serverId;if(s.ts)p.timestamp=s.ts;upsert(p);if(route.name==='detail'&&u2.serverId===route.id&&detail){Object.assign(detail,p);appendHistory(p,s.ts);}}}
+    for(const u2 of msg.updates){if(!u2||!u2.serverId)continue;for(const s of u2.samples||[]){const p=Object.assign({},s.data||s.payload||s.metrics||{});p.id=u2.serverId;if(s.ts)p.timestamp=s.ts;upsert(p);pushRateSample(u2.serverId,p,s.ts);if(route.name==='detail'&&u2.serverId===route.id&&detail){Object.assign(detail,p);appendHistory(p,s.ts);}}}
     scheduleRender();
   };
   sock.onclose=()=>{if(ws===sock)ws=null;setSignal('off');if(!document.hidden&&!wsPaused)scheduleReconnect(ids);};
@@ -118,12 +118,49 @@ function ensureHistories(hours,rerender){
   return hit?hit.data:null;
 }
 function latVal(v){return v===false||v==null?null:(isFinite(Number(v))?Number(v):null);}
+/* Rolling real rate samples per node. latestReportUpdates carries only
+   ONE sample per server, so the queue must accumulate: seeded from the
+   1h history endpoint, then appended on every WS batch / reload. */
+function pushRateSample(id,data,ts){
+  if(!id||!data)return;
+  const t=num(ts)||num(data.timestamp)||num(data.last_updated)||Date.now();
+  const row={ts:t<1e12?t*1000:t,net_in_speed:num(data.net_in_speed),net_out_speed:num(data.net_out_speed)};
+  const q=rateSamples.get(id)||[];
+  const last=q[q.length-1];
+  if(last&&row.ts<=last.ts)return;
+  q.push(row);while(q.length>60)q.shift();
+  rateSamples.set(id,q);
+}
+function mergeRateSamples(id,rows){
+  if(!id||!Array.isArray(rows))return;
+  const byTs=new Map((rateSamples.get(id)||[]).map(r=>[r.ts,r]));
+  for(const r of rows){
+    const data=r&&(r.data||r.payload||r.metrics||r);if(!data)continue;
+    let t=num(r.ts)||num(data.timestamp)||num(data.last_updated);if(!t)continue;if(t<1e12)t*=1000;
+    byTs.set(t,{ts:t,net_in_speed:num(data.net_in_speed),net_out_speed:num(data.net_out_speed)});
+  }
+  rateSamples.set(id,[...byTs.values()].sort((a,b)=>a.ts-b.ts).slice(-60));
+}
+let sparkHistAt=0;
+function seedSparkHistory(){
+  const hit=histCache.get('h1');
+  if(hit){
+    if(hit.at!==sparkHistAt){sparkHistAt=hit.at;hit.data.forEach((rows,id)=>mergeRateSamples(id,rows));}
+    return;
+  }
+  if(!histLoading.has('h1'))fetchHistories(1).then(()=>{seedSparkHistory();if(route.name==='home')renderHome();});
+}
 function spark(id,key,base,color){
-  const samples=(rateSamples.get(id)||[]).map(p=>num(p[key])).filter(v=>isFinite(v));
-  const vals=samples.length>1?samples:[base,base];
+  const vals=(rateSamples.get(id)||[]).map(p=>num(p[key])).filter(v=>isFinite(v));
+  if(vals.length<2){
+    const v=vals.length?vals[0]:base;
+    return '<svg class="spark" viewBox="0 0 150 22" preserveAspectRatio="none"><circle cx="148" cy="'+(v>0?6:18)+'" r="2.4" fill="'+color+'"/></svg>';
+  }
   const max=Math.max(1,...vals);
-  const pts=vals.map((v,i)=>(i*(150/Math.max(1,vals.length-1))).toFixed(1)+','+(20-(2+v/max*16)).toFixed(1));
-  return '<svg class="spark" viewBox="0 0 150 22" preserveAspectRatio="none"><polyline points="'+pts.join(' ')+'" fill="none" stroke="'+color+'" stroke-width="2"/></svg>';
+  /* log peak-normalisation keeps small fluctuations visible next to spikes */
+  const denom=Math.log1p(max)||1;
+  const pts=vals.map((v,i)=>(i*(150/(vals.length-1))).toFixed(1)+','+(20-Math.log1p(v)/denom*16).toFixed(1));
+  return '<svg class="spark" viewBox="0 0 150 22" preserveAspectRatio="none"><polyline points="'+pts.join(' ')+'" fill="none" stroke="'+color+'" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/></svg>';
 }function cycleLabel(s){const c=String(s.billing_cycle||'month').toLowerCase();if(c.includes('3')&&c.includes('year'))return '三年付';if(c.includes('year')||c==='annual'||c==='yr')return '年付';if(c.includes('quarter'))return '季付';return '月付';}
 function cycleMonths(s){const c=String(s.billing_cycle||'month').toLowerCase();if(c.includes('3')&&c.includes('year'))return 36;if(c.includes('year')||c==='annual')return 12;if(c.includes('quarter'))return 3;return 1;}
 function cycleDays(s){const c=String(s.billing_cycle||'month').toLowerCase();if(c.includes('3')&&c.includes('year'))return 1095;if(c.includes('year')||c==='annual')return 365;if(c.includes('quarter'))return 92;return 30;}
@@ -196,6 +233,7 @@ function ringSVG(all,on){
 }
 /* ---------- home / 总览 ---------- */
 function renderHome(){
+  seedSparkHistory();
   const all=list(),on=all.filter(isOnline),watch=watchList(all);
   const inSum=on.reduce((a,s)=>a+num(s.net_in_speed),0),outSum=on.reduce((a,s)=>a+num(s.net_out_speed),0);
   const traffic=all.reduce((a,s)=>a+trafficUsed(s),0);
@@ -718,7 +756,8 @@ async function loadData(restore){
     const d=await api('/api/servers');
     order=(d.servers||[]).map(s=>s.id);(d.servers||[]).forEach(upsert);
     stats=d.stats||null;sysConfig=d.sysConfig||sysConfig;regionStats=d.regionStats||{};
-    (d.latestReportUpdates||[]).forEach(u=>{if(u&&u.serverId&&Array.isArray(u.samples))rateSamples.set(u.serverId,u.samples.map(x=>x.data||x.payload||x.metrics||{}).slice(-60));});
+    (d.latestReportUpdates||[]).forEach(u=>{if(u&&u.serverId)mergeRateSamples(u.serverId,u.samples);});
+    (d.servers||[]).forEach(s=>pushRateSample(s.id,s,s.timestamp||s.last_updated));
     renderRoute();connectWS('home',order);
   }catch(e){
     if(e.status===401){location.href='/admin#/admin';return;}
