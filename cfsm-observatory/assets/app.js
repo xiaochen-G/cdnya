@@ -515,7 +515,10 @@ function drawTrend(canvas,all,hist,hours){
   });
 }
 /* ---------- stability / 链路 ---------- */
-function carriers(){const c=config||{};return [['ct',c.custom_ct_name||'电信'],['cu',c.custom_cu_name||'联通'],['cm',c.custom_cm_name||'移动'],['bd',c.custom_bd_name||'Google']];}
+function carriers(){const c=config||{};const out=[['ct',c.custom_ct_name||'电信'],['cu',c.custom_cu_name||'联通'],['cm',c.custom_cm_name||'移动'],['bd',c.custom_bd_name||'Google']];
+  /* 后台自定义拨测目标 node_1..node_4：名字改过默认值的才算已配置，跟后台设置关联 */
+  for(let i=1;i<=4;i++){const nm=c['node_'+i+'_name'];if(nm&&!/^Node \d+$/.test(nm))out.push(['node_'+i,nm]);}
+  return out;}
 function renderStability(){
   const stabHours={'6H':6,'24H':24,'3D':48,'7D':168}[stabRange]||24;
   const hist24=ensureHistories(stabHours,()=>{if(route.name==='stability')renderStability();});
@@ -558,7 +561,7 @@ function renderStability(){
     }).join('')+'</tbody></table></div>';
   html+='<div class="chart-legend"><span><i style="background:#0aa5c8"></i>稳定</span><span><i style="background:#d99a3a"></i>抖动 / 轻微丢包</span><span><i style="background:#c25269"></i>丢包 ≥ 5%</span><span><i style="background:#c9cbe4"></i>无数据</span><span>柱高 = 相对延迟</span></div>';
   html+='<div class="sec-head"><h2>拨测目标</h2><span class="en sub-en">总览探针卡片、节点「家」和星图显示哪一组</span></div>'
-    +'<p class="panel-note">四个参考目标 · 最近1小时真实采样</p>'
+    +'<p class="panel-note">'+cs.length+' 个参考目标 · 最近1小时真实采样</p>'
     +'<div class="chart-legend"><span>格高＝延迟</span><span><i style="background:#0aa5c8"></i>稳定</span><span><i style="background:#d99a3a"></i>波动 / 部分丢包</span><span><i style="background:#c25269"></i>整格丢包</span><span><i style="background:#c9cbe4"></i>无数据</span><span>最近1小时 · 统一刻度</span></div>';
   $('#view').innerHTML=html;markAnimIn('stab:'+stabTarget+':'+stabRange);
 }
