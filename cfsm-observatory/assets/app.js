@@ -47,7 +47,7 @@ async function api(path,opts){
 }
 
 /* ---------- state ---------- */
-const byId=new Map();let order=[];let stats=null,sysConfig=null,regionStats={};
+const byId=new Map();let order=[],loadedAll=false;let stats=null,sysConfig=null,regionStats={};
 let route={name:'home',id:null};let detail=null,history=[],hours=24,rangeNote='';
 let histCache=new Map(),histLoading=new Set(),rateSamples=new Map();
 let groupFilter='',query='',statusFilter='',sortBy='',dutyGroup='',dutySel='',pokeCount=0,motionOn=true,animKey='',prevNums={},chartTicker=null,billSort='expire',billCur='¥',trafficRange='6H',trafficQuery='',trafficGroup='',trafficSort='quota',stabTarget='ct',stabRange='24H',mapZoom=1;
@@ -919,7 +919,7 @@ async function loadData(restore){
   if(!byId.size&&!restore)$('#view').innerHTML='<div class="loading">正在接收信号…</div>';
   try{
     const d=await api('/api/servers');
-    order=(d.servers||[]).map(s=>s.id);(d.servers||[]).forEach(upsert);
+    order=(d.servers||[]).map(s=>s.id);(d.servers||[]).forEach(upsert);loadedAll=true;
     stats=d.stats||null;sysConfig=d.sysConfig||sysConfig;regionStats=d.regionStats||{};
     (d.latestReportUpdates||[]).forEach(u=>{if(u&&u.serverId)mergeRateSamples(u.serverId,u.samples);});
     (d.servers||[]).forEach(s=>pushRateSample(s.id,s,s.timestamp||s.last_updated));
@@ -949,7 +949,9 @@ function router(){
   const page=h.replace(/^#\//,'').split(/[/?#]/)[0];
   route={name:['duty','traffic','stability','worldmap','billing'].includes(page)?page:'home',id:null};
   detail=null;
-  if(byId.size){renderRoute();connectWS('home',order);}else loadData();
+  /* loadedAll, not byId.size: refreshing on a detail page seeds byId
+     with that one server, and home then showed only it (2026-12-14) */
+  if(loadedAll){renderRoute();connectWS('home',order);}else loadData();
 }
 addEventListener('hashchange',router);
 /* ---------- events ---------- */
