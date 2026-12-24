@@ -664,7 +664,12 @@
       items.push({ label: '撤回', onClick: function () { doRecall(m); } });
     }
     // v19：删除——群主/管理员在群里任何消息上（与撤回并列：撤回留占位，删除不留痕迹）
-    if (canManage) {
+    // 2026-12-24：官方群群主/管理员（王林）在私聊里也能删除任何消息（后端 canModerate 再验一次）；
+    // 前端从房间列表推断：默认群里我是群主或管理员即官方管理员。
+    var isOfficialMod = rooms.some(function (r) {
+      return r.type === 'default' && (r.is_admin || (r.creator_id > 0 && r.creator_id === myUserId));
+    });
+    if (canManage || isOfficialMod) {
       items.push({ label: '删除', onClick: function () { doDelete(m); } });
     }
     showCtxMenu(x, y, items);
