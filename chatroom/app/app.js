@@ -386,22 +386,48 @@
     return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
       .replace(/'/g, '&#39;').replace(/"/g, '&quot;');
   }
+  // 文字消息里的 http(s) 链接转成可点 <a>。输入是服务端转义后的文本
+  // （& 是 &amp;），href 与显示文本都保持转义形式，浏览器会正确解析，
+  // 不反转义、不引入 XSS。匹配排除空白与 CJK 字符（中文标点/汉字不吃
+  // 进链接），尾部标点与多余右括号再剥掉还给正文。
+  function linkifyText(html) {
+    return html.replace(/https?:\/\/[^\s<>\"'\u3000-\u303f\u4e00-\u9fff\uf900-\ufaff\uff00-\uffef]+/g, function (url) {
+      var trail = '';
+      var m;
+      while ((m = url.match(/(?:&(?:lt|gt|quot);|&#39;|[.,;:!?)\]}>])$/))) {
+        var ch = m[0];
+        if (ch === ')' && (url.split(')').length <= url.split('(').length)) break;
+        trail = ch + trail;
+        url = url.slice(0, -ch.length);
+      }
+      if (!/^https?:\/\/[^\s\/]+/.test(url)) return url + trail;
+      return '<a class="msg-link" href="' + url + '" target="_blank" rel="noopener noreferrer">' + url + '</a>' + trail;
+    });
+  }
   // v13：文字消息里的 @名字 高亮（名字长的先换，避免 "@王" 吃掉 "@王林" 的前缀）
   function renderTextWithMentions(m) {
     var html = m.content; // 服务端已转义
+    // 先 linkify 并把生成的 <a> 换成占位符，避免 @ 替换破坏链接标签；
+    // @ 高亮做完再还原。
+    var links = [];
+    html = linkifyText(html).replace(/<a class="msg-link"[^>]*>[^<]*<\/a>/g, function (a) {
+      links.push(a);
+      return '\u0001' + (links.length - 1) + '\u0002';
+    });
     var mentions = m.mentions || [];
-    if (!mentions.length) return html;
-    var sorted = mentions.slice().sort(function (a, b) {
-      return (b.nick || '').length - (a.nick || '').length;
-    });
-    sorted.forEach(function (ref) {
-      var nick = ref.nick || '';
-      if (!nick) return;
-      var esc = escapeHtmlFull(nick);
-      var re = new RegExp('@' + escapeRegExp(esc) + '(?=\\s|$)', 'g');
-      html = html.replace(re, '<span class="mention-hl">@' + esc + '</span>');
-    });
-    return html;
+    if (mentions.length) {
+      var sorted = mentions.slice().sort(function (a, b) {
+        return (b.nick || '').length - (a.nick || '').length;
+      });
+      sorted.forEach(function (ref) {
+        var nick = ref.nick || '';
+        if (!nick) return;
+        var esc = escapeHtmlFull(nick);
+        var re = new RegExp('@' + escapeRegExp(esc) + '(?=\\s|$)', 'g');
+        html = html.replace(re, '<span class="mention-hl">@' + esc + '</span>');
+      });
+    }
+    return html.replace(/\u0001(\d+)\u0002/g, function (_, i) { return links[+i]; });
   }
   // v13：回复上方的引用块（小字、带发送者名；点它跳到原消息）
   function replyQuoteHTML(m) {

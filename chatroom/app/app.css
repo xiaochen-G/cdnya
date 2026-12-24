@@ -1310,3 +1310,7 @@ body, #sidebar, #main, #meView, #discoverView, #searchView, #blockedView, #userM
 .room-row { background: rgba(255,255,255,.88); }
 .room-row:hover { background: #FFFFFF; }
 .room-row.active { background: #EFF4EC; }
+
+/* 消息里的链接（linkify 生成）：接收白气泡蓝色下划线；自己发的浅绿气泡深蓝 */
+.msg-link { color: #2563EB; text-decoration: underline; text-underline-offset: 2px; word-break: break-all; }
+.msg-row.sent .msg-link { color: #1D4ED8; }
