@@ -484,6 +484,9 @@
     return '';
   }
   function displayNickForMessage(m) {
+    // 机器人（小天值班/萌AV新片）不是私聊对方，显示它自带昵称，
+    // 不套对方名字/备注；头像首字也随昵称走。消息结构无 username 字段，按昵称判断。
+    if (m.nick === '小天' || m.nick === '萌AV新片') return m.nick;
     if (currentRoom && currentRoom.type === 'private' && m.user_id > 0 && m.user_id !== myUserId) {
       return currentRoom.name || m.nick;
     }
