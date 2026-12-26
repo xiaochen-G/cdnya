@@ -49,6 +49,7 @@
 
   function api(method, url, body, cb) {
     var x = new XMLHttpRequest();
+    try { var t = localStorage.getItem('vs_entry') || ''; if (t && !/[?&]et=/.test(url)) url += (url.indexOf('?') >= 0 ? '&' : '?') + 'et=' + encodeURIComponent(t); } catch (e) {}
     x.open(method, url, true);
     x.setRequestHeader('Content-Type', 'application/json');
     x.onreadystatechange = function () {

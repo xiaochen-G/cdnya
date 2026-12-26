@@ -1,3 +1,6 @@
+// 入站令牌续传（2026-12-26）：cookie 存不住时靠 localStorage 的 et，
+// 房间接口/WS/跳转都要带上，否则入站门 403 显示成「网络错误」。
+function vsEt(u){try{var t=localStorage.getItem('vs_entry')||'';if(!t||/[?&]et=/.test(u))return u;return u+(u.indexOf('?')>=0?'&':'?')+'et='+encodeURIComponent(t);}catch(e){return u;}}
 (function () {
   var pw = document.querySelector('.pwrap');
   var btn = document.getElementById('webFullBtn');
@@ -174,7 +177,7 @@ function vsCreateDmEngine(layerEl, stripEl, btnEl, storageKey, defaultMode) {
   function token() { try { return sessionStorage.getItem(tokenKey) || ''; } catch (e) { return ''; } }
   function setToken(t) { try { sessionStorage.setItem(tokenKey, t); } catch (e) {} }
   var goneBox = document.getElementById('rjGone');
-  document.getElementById('rjGoneBtn').href = '/detail?id=' + myVid;
+  document.getElementById('rjGoneBtn').href = vsEt('/detail?id=' + myVid);
   function showGone() {
     try { sessionStorage.removeItem(tokenKey); } catch (e) {}
     showJoin();
@@ -185,7 +188,7 @@ function vsCreateDmEngine(layerEl, stripEl, btnEl, storageKey, defaultMode) {
     goneBox.style.display = 'block';
   }
   function roomAlive(cb) {
-    fetch('/room/status?room=' + encodeURIComponent(roomId)).then(function (r) { return r.json(); }).then(function (st) { cb(!!(st && st.exists)); }).catch(function () { cb(true); });
+    fetch(vsEt('/room/status?room=' + encodeURIComponent(roomId))).then(function (r) { return r.json(); }).then(function (st) { cb(!!(st && st.exists)); }).catch(function () { cb(true); });
   }
   function setStatus(txt, on) { statusEl.textContent = txt; statusEl.className = 'rm-status' + (on ? ' on' : ''); }
 
@@ -219,7 +222,7 @@ function vsCreateDmEngine(layerEl, stripEl, btnEl, storageKey, defaultMode) {
         if (sessionStorage.getItem(nk) === tgt) return; // already tried this target; never loop
         sessionStorage.setItem(nk, tgt);
       } catch (e) {}
-      location.replace('/play?id=' + myVid + '&s=' + ts + '&e=' + te + '&room=' + encodeURIComponent(roomId));
+      location.replace(vsEt('/play?id=' + myVid + '&s=' + ts + '&e=' + te + '&room=' + encodeURIComponent(roomId)));
       return;
     }
     try { sessionStorage.removeItem('vsnav:' + roomId); } catch (e) {}
@@ -251,7 +254,7 @@ function vsCreateDmEngine(layerEl, stripEl, btnEl, storageKey, defaultMode) {
     var t = token();
     if (!t) { showJoin(); return; }
     setStatus('连接中…', false);
-    ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/room/ws?room=' + encodeURIComponent(roomId) + '&token=' + encodeURIComponent(t));
+    ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host  + vsEt('/room/ws?room=' + encodeURIComponent(roomId) + '&token=' + encodeURIComponent(t)));
     ws.onmessage = function (ev) {
       var m;
       try { m = JSON.parse(ev.data); } catch (e) { return; }
@@ -310,7 +313,7 @@ function vsCreateDmEngine(layerEl, stripEl, btnEl, storageKey, defaultMode) {
   var mainBox = document.getElementById('roomMain');
   function showJoin() {
     joinBox.style.display = 'block'; mainBox.style.display = 'none';
-    fetch('/room/status?room=' + encodeURIComponent(roomId)).then(function (r) { return r.json(); }).then(function (st) {
+    fetch(vsEt('/room/status?room=' + encodeURIComponent(roomId))).then(function (r) { return r.json(); }).then(function (st) {
       var p = document.getElementById('rjPass');
       if (p) p.style.display = (st && st.exists && st.nopass) ? 'none' : '';
     }).catch(function () {});
@@ -326,14 +329,14 @@ function vsCreateDmEngine(layerEl, stripEl, btnEl, storageKey, defaultMode) {
     body.set('room', roomId);
     body.set('nick', myNick);
     body.set('password', document.getElementById('rjPass').value);
-    fetch('/room/join', { method: 'POST', body: body }).then(function (r) {
+    fetch(vsEt('/room/join'), { method: 'POST', body: body }).then(function (r) {
       return r.json().then(function (j) { return { ok: r.ok, j: j }; });
     }).then(function (res) {
       if (!res.ok) { err.textContent = res.j.error || '进入失败'; return; }
       try { localStorage.setItem('vsnick', myNick); } catch (e) {}
       setToken(res.j.token);
       if (String(res.j.video_id) !== String(myVid) || res.j.s !== myS || res.j.e !== myE) {
-        location.replace('/play?id=' + res.j.video_id + '&s=' + res.j.s + '&e=' + res.j.e + '&room=' + encodeURIComponent(roomId));
+        location.replace(vsEt('/play?id=' + res.j.video_id + '&s=' + res.j.s + '&e=' + res.j.e + '&room=' + encodeURIComponent(roomId)));
         return;
       }
       connect();
@@ -355,7 +358,7 @@ function vsCreateDmEngine(layerEl, stripEl, btnEl, storageKey, defaultMode) {
     try { if (ws && ws.readyState === 1) ws.send('{"type":"leave"}'); } catch (e) {}
     try { ws && ws.close(); } catch (e) {}
     try { sessionStorage.removeItem(tokenKey); } catch (e) {}
-    location.href = '/play?id=' + myVid + '&s=' + myS + '&e=' + myE;
+    location.href = vsEt('/play?id=' + myVid + '&s=' + myS + '&e=' + myE);
   };
   if (dmToggleBtn) dmToggleBtn.onclick = function () { dmEngine.cycle(); };
   dmEngine.apply();
@@ -401,7 +404,7 @@ function vsCreateDmEngine(layerEl, stripEl, btnEl, storageKey, defaultMode) {
     body.set('video_id', vid);
     body.set('nick', nick.value);
     body.set('password', passMode ? pass.value : '');
-    fetch('/room/create', { method: 'POST', body: body }).then(function (r) {
+    fetch(vsEt('/room/create'), { method: 'POST', body: body }).then(function (r) {
       return r.json().then(function (j) { return { ok: r.ok, j: j }; });
     }).then(function (res) {
       if (!res.ok) { err.textContent = res.j.error || '创建失败'; return; }
@@ -409,7 +412,7 @@ function vsCreateDmEngine(layerEl, stripEl, btnEl, storageKey, defaultMode) {
         localStorage.setItem('vsnick', nick.value);
         sessionStorage.setItem('vsrt:' + res.j.room, res.j.token);
       } catch (e) {}
-      location.href = '/play?id=' + vid + '&s=0&e=0&room=' + res.j.room;
+      location.href = vsEt('/play?id=' + vid + '&s=0&e=0&room=' + res.j.room);
     }).catch(function () { err.textContent = '网络错误，请重试'; });
   };
 })();
